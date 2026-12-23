@@ -1,38 +1,78 @@
-"""Fonctions communes : lecture d'un fichier GEDCOM et mise en forme des individus."""
+"""Fonctions communes : lecture d'un fichier GEDCOM, mise en forme des individus, ligne de commande."""
+import argparse
 import re
+import sys
+import unicodedata
 from collections import deque
+from pathlib import Path
 
+PROJET = Path(__file__).resolve().parent
+SORTIES = PROJET / "sorties"
+
+# Noms complets, sans accents ; toute abréviation d'au moins 3 lettres est reconnue.
 MONTHS = {
-    "JAN": "01", "FEB": "02", "MAR": "03", "APR": "04",
-    "MAY": "05", "JUN": "06", "JUL": "07", "AUG": "08",
-    "SEP": "09", "OCT": "10", "NOV": "11", "DEC": "12",
-    "JANV": "01", "FEVR": "02", "MARS": "03", "AVR": "04",
-    "MAI": "05", "JUIN": "06", "JUIL": "07", "AOUT": "08",
-    "SEPT": "09", "OCTO": "10", "NOV": "11", "DECE": "12",
+    "JANUARY": "01", "FEBRUARY": "02", "MARCH": "03", "APRIL": "04",
+    "MAY": "05", "JUNE": "06", "JULY": "07", "AUGUST": "08",
+    "SEPTEMBER": "09", "OCTOBER": "10", "NOVEMBER": "11", "DECEMBER": "12",
+    "JANVIER": "01", "FEVRIER": "02", "MARS": "03", "AVRIL": "04",
+    "MAI": "05", "JUIN": "06", "JUILLET": "07", "AOUT": "08",
+    "SEPTEMBRE": "09", "OCTOBRE": "10", "NOVEMBRE": "11", "DECEMBRE": "12",
 }
 
 
+def sans_accents(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+
+
+def month_number(word: str) -> str:
+    """Numéro du mois ("01" à "12"), ou "" si le mot est inconnu ou ambigu."""
+    w = sans_accents(word).upper().rstrip(".")
+    found = {num for full, num in MONTHS.items() if len(w) >= 3 and full.startswith(w)}
+    return found.pop() if len(found) == 1 else ""
+
+
 def fmt_date(raw: str) -> str:
-    """Convertit une date GEDCOM en format compact jj/mm/aaaa."""
-    s = " ".join((raw or "").strip().split())
+    """Convertit une date GEDCOM en format compact : jj/mm/aaaa, mm/aaaa ou aaaa.
+
+    ~ environ, < avant, > après, a..b entre deux dates, a-b période.
+    Une date non reconnue est rendue telle quelle.
+    """
+    s = " ".join((raw or "").split())
     if not s:
         return ""
-    m = re.match(r"^(BET)\s+(.+?)\s+(AND)\s+(.+)$", s, re.I)
+    m = re.match(r"^\((.*)\)$", s)
     if m:
-        return f"{fmt_date(m.group(2))}..{fmt_date(m.group(4))}"
+        return m.group(1).strip()
+    m = re.match(r"^INT\s+(.+?)\s*(?:\(.*\))?$", s, re.I)
+    if m:
+        return "~" + fmt_date(m.group(1))
+    m = re.match(r"^BET\s+(.+?)\s+AND\s+(.+)$", s, re.I)
+    if m:
+        return f"{fmt_date(m.group(1))}..{fmt_date(m.group(2))}"
+    m = re.match(r"^FROM\s+(.+?)\s+TO\s+(.+)$", s, re.I)
+    if m:
+        return f"{fmt_date(m.group(1))}-{fmt_date(m.group(2))}"
+    m = re.match(r"^FROM\s+(.+)$", s, re.I)
+    if m:
+        return fmt_date(m.group(1)) + "-"
+    m = re.match(r"^TO\s+(.+)$", s, re.I)
+    if m:
+        return "-" + fmt_date(m.group(1))
     m = re.match(r"^(ABT|EST|CAL|BEF|AFT)\s+(.+)$", s, re.I)
     if m:
-        prefix = {"ABT": "~", "EST": "~", "CAL": "~", "BEF": "<", "AFT": ">"}[m.group(1).upper()]
+        prefix = {"BEF": "<", "AFT": ">"}.get(m.group(1).upper(), "~")
         return prefix + fmt_date(m.group(2))
-    m = re.match(r"^(\d{1,2})\s+([A-ZÉÛ]+)\s+(\d{4})$", s.upper())
+    m = re.match(r"^@#D(GREGORIAN|JULIAN)@\s*(.+)$", s, re.I)
     if m:
-        return f"{m.group(1).zfill(2)}/{MONTHS.get(m.group(2)[:4], '??')}/{m.group(3)}"
-    m = re.match(r"^([A-ZÉÛ]+)\s+(\d{4})$", s.upper())
+        return fmt_date(m.group(2)) + (" (jul.)" if m.group(1).upper() == "JULIAN" else "")
+    m = re.match(r"^(?:(?:(\d{1,2})\s+)?([^\W\d_]+\.?)\s+)?(\d{3,4})$", s)
     if m:
-        return f"??/{MONTHS.get(m.group(1)[:4], '??')}/{m.group(2)}"
-    m = re.match(r"^(\d{4})$", s)
-    if m:
-        return f"../../{m.group(1)}"
+        day, month, year = m.groups()
+        if not month:
+            return year
+        num = month_number(month)
+        if num:
+            return (f"{day.zfill(2)}/" if day else "") + f"{num}/{year}"
     return s
 
 
@@ -184,3 +224,78 @@ def collect_subgraph(root_id: str, individuals: dict, families: dict, max_dist: 
             }
 
     return distances, generations, active_fams
+
+
+# ---------------------------------------------------------------------------
+# Ligne de commande
+# ---------------------------------------------------------------------------
+def distance_valide(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = -1
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"« {text} » n'est pas un nombre entier positif")
+    return value
+
+
+def argument_parser(description: str, fichier: str, personne: str, distance: int | None = None):
+    """Options communes ; --distance n'est proposé que si une valeur par défaut est donnée."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--fichier", default=str(PROJET / fichier), help=f"fichier GEDCOM (par défaut : {fichier})")
+    parser.add_argument(
+        "--personne", default=personne,
+        help=f"identifiant (I12) ou nom (\"Jean Dupont\") de la personne de départ (par défaut : {personne.strip('@')})",
+    )
+    if distance is not None:
+        parser.add_argument(
+            "--distance", type=distance_valide, default=distance,
+            help=f"nombre maximal de liens depuis la personne (par défaut : {distance})",
+        )
+    return parser
+
+
+def find_person(query: str, individuals: dict) -> str:
+    """Retourne l'identifiant de la personne demandée, ou arrête le script avec une explication."""
+    wanted = query.strip().strip("@").upper()
+    for pid in individuals:
+        if pid.strip("@").upper() == wanted:
+            return pid
+
+    def words(text):
+        return re.findall(r"\w+", sans_accents(text).lower())
+
+    searched = words(query)
+    names = {pid: words(ind["name"]) for pid, ind in individuals.items()}
+    found = [pid for pid, name in names.items() if searched and all(w in name for w in searched)]
+    if not found:  # à défaut de mots entiers, accepte des morceaux de mots
+        found = [pid for pid, name in names.items() if searched and all(any(w in n for n in name) for w in searched)]
+    if not found:
+        sys.exit(f"Personne introuvable : {query}")
+    if len(found) > 1:
+        lines = [f"Plusieurs personnes correspondent à « {query} ». Relancez avec un identifiant :"]
+        for pid in found[:30]:
+            lines.append(f"  {pid.strip('@'):<8} " + " ".join(txt for txt, _ in person_lines(individuals[pid])))
+        if len(found) > 30:
+            lines.append(f"  … et {len(found) - 30} autres ; précisez le nom.")
+        sys.exit("\n".join(lines))
+    return found[0]
+
+
+def load_from_args(args):
+    """Lit le fichier demandé et retourne (individuals, families, identifiant de la personne)."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    path = Path(args.fichier)
+    if not path.is_file():
+        path = PROJET / args.fichier
+    if not path.is_file():
+        sys.exit(f"Fichier introuvable : {args.fichier}")
+    individuals, families = parse_gedcom(str(path))
+    if not individuals:
+        sys.exit(f"Aucun individu trouvé dans {path.name} : est-ce bien un fichier GEDCOM ?")
+    root_id = find_person(args.personne, individuals)
+    print(f"Personne de départ : {individuals[root_id]['name']} ({root_id.strip('@')})")
+    SORTIES.mkdir(exist_ok=True)
+    return individuals, families, root_id

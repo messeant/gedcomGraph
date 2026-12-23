@@ -1,6 +1,11 @@
 import re
+import shutil
+import subprocess
+from pathlib import Path
 
-from gedcom import collect_subgraph, parse_gedcom, person_lines
+from gedcom import PROJET, SORTIES, argument_parser, collect_subgraph, load_from_args, person_lines
+
+PDF_TIMEOUT = 300  # secondes
 
 
 def safe_id(xref: str) -> str:
@@ -165,19 +170,60 @@ def render_mermaid(root_id: str, individuals: dict, distances: dict, generations
     return "\n".join(out)
 
 
+def find_dot():
+    """Graphviz du projet en priorité, sinon celui installé sur l'ordinateur."""
+    local = sorted(PROJET.glob("Graphviz-*/bin/dot.exe"))
+    return str(local[-1]) if local else shutil.which("dot")
+
+
+def render_pdf(dot_path: Path, pdf_path: Path) -> str:
+    """Crée le PDF ; retourne "" si tout va bien, sinon l'explication. L'ancien PDF n'est remplacé qu'en cas de succès."""
+    exe = find_dot()
+    if not exe:
+        return "Graphviz est introuvable."
+    tmp = pdf_path.with_suffix(".tmp.pdf")
+    try:
+        res = subprocess.run(
+            [exe, "-Tpdf", str(dot_path), "-o", str(tmp)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=PDF_TIMEOUT,
+        )
+        if res.returncode != 0 or not tmp.is_file() or tmp.stat().st_size == 0:
+            return f"Graphviz a échoué : {res.stderr.strip()[:500] or f'code {res.returncode}'}"
+        tmp.replace(pdf_path)
+    except subprocess.TimeoutExpired:
+        return f"Graphviz a dépassé {PDF_TIMEOUT} secondes ; essayez une --distance plus petite."
+    except PermissionError:
+        return f"{pdf_path.name} est inaccessible ; fermez-le s'il est ouvert, puis relancez."
+    except OSError as err:
+        return f"Erreur : {err}"
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return ""
+
+
 if __name__ == "__main__":
+    # Réglages par défaut, modifiables aussi en ligne de commande (voir --help)
     GED_PATH = "arbre.ged"
     ROOT_ID = "@I75@"
-    MAX_DIST = 5
-    OUT_DOT = "sorties/arbre_relations.dot"
-    OUT_MMD = "sorties/arbre_relations.mmd"
+    MAX_DIST = 3
 
-    ind, fam = parse_gedcom(GED_PATH)
-    distances, generations, active_fams = collect_subgraph(ROOT_ID, ind, fam, max_dist=MAX_DIST)
+    parser = argument_parser("Graphe des relations d'une personne (DOT, Mermaid et PDF).", GED_PATH, ROOT_ID, MAX_DIST)
+    parser.add_argument("--sans-pdf", action="store_true", help="ne pas créer le PDF")
+    args = parser.parse_args()
+    ind, fam, root_id = load_from_args(args)
+    graph = collect_subgraph(root_id, ind, fam, max_dist=args.distance)
 
-    with open(OUT_DOT, "w", encoding="utf-8") as f:
-        f.write(render_dot(ROOT_ID, ind, distances, generations, active_fams))
-    with open(OUT_MMD, "w", encoding="utf-8") as f:
-        f.write(render_mermaid(ROOT_ID, ind, distances, generations, active_fams))
+    out_dot = SORTIES / "arbre_relations.dot"
+    out_mmd = SORTIES / "arbre_relations.mmd"
+    out_pdf = SORTIES / "arbre_relations.pdf"
+    out_dot.write_text(render_dot(root_id, ind, *graph), encoding="utf-8")
+    out_mmd.write_text(render_mermaid(root_id, ind, *graph), encoding="utf-8")
+    print(f"Fichiers générés :\n  {out_dot}\n  {out_mmd}")
 
-    print(f"Fichiers générés : {OUT_DOT} et {OUT_MMD}")
+    if not args.sans_pdf:
+        print("Création du PDF…", flush=True)
+        problem = render_pdf(out_dot, out_pdf)
+        print(f"PDF non créé : {problem}" if problem else f"  {out_pdf}")
