@@ -67,12 +67,11 @@ def build_node(
 
 
 def build_ancestor_node(
-    pid: str, individuals: dict, families: dict, seen: set, max_chars: int = 16, max_dist: int | None = None,
-    marriage: str | None = None,
+    pid: str, individuals: dict, families: dict, seen: set, max_chars: int = 16, max_dist: int | None = None
 ):
     """Construit l'arbre des ascendants : les "children" d'une case sont ici le père et la mère.
 
-    marriage : texte de l'union des parents, affiché sous le premier des deux (None : rien).
+    "marriage" est la date d'union de ces parents ("" si elle est inconnue, None s'il n'y a pas d'union à montrer).
     """
     p = individuals.get(pid, {"name": pid, "BIRT": "", "DEAT": ""})
     fam = next((families[f] for f in p.get("famc", []) if f in families), {})
@@ -83,21 +82,26 @@ def build_ancestor_node(
     start = len(lines)
     lines.extend(individual_lines(p, max_chars))
     people = [(start, len(lines), p["name"])]
-    if marriage is not None:
-        lines.append((f"&{marriage}", "union"))
 
     parent_nodes = []
+    marriage = None
     if not hidden:
         next_dist = None if max_dist is None else max_dist - 1
-        for k, parent in enumerate(parents):
-            union = fam.get("MARR", "") if k == 0 and (len(parents) > 1 or fam.get("MARR")) else None
-            parent_nodes.append(
-                build_ancestor_node(parent, individuals, families, seen | {pid}, max_chars, next_dist, union)
-            )
+        for parent in parents:
+            parent_nodes.append(build_ancestor_node(parent, individuals, families, seen | {pid}, max_chars, next_dist))
+        if len(parents) > 1 or (parents and fam.get("MARR")):
+            marriage = fam.get("MARR", "")
     return {
-        "lines": lines, "people": people, "children": parent_nodes, "hidden": hidden,
+        "lines": lines, "people": people, "children": parent_nodes, "hidden": hidden, "marriage": marriage,
         "w": max_chars * 6.5 + 10, "h": len(lines) * 13 + 6,
     }
+
+
+def with_union_lines(node: dict, union: str | None = None) -> dict:
+    """Copie de l'arbre des ascendants avec la date d'union des parents écrite sous le premier des deux."""
+    lines = node["lines"] + ([(f"&{union}", "union")] if union is not None else [])
+    parents = [with_union_lines(k, node["marriage"] if i == 0 else None) for i, k in enumerate(node["children"])]
+    return {**node, "lines": lines, "children": parents}
 
 
 PALETTE = {
@@ -164,6 +168,11 @@ def text_width(txt: str, role: str, font_size: float = 9.5) -> float:
     return total * font_size * bold
 
 
+def union_label(node: dict) -> str:
+    """Date d'union des parents, à écrire sur le trait qui les relie ("" si elle est inconnue)."""
+    return f"&{node['marriage']}" if node.get("marriage") else ""
+
+
 def layout_tree(node: dict, gap_x: int = 6, gap_y: int = 32):
     """Place les enfants au plus près les uns des autres en emboîtant les branches.
 
@@ -177,8 +186,10 @@ def layout_tree(node: dict, gap_x: int = 6, gap_y: int = 32):
     if not kids:
         return zones
 
+    label = union_label(node)
+    label_w = text_width(label, "union")
     placed, centers = [], []
-    for k in kids:
+    for i, k in enumerate(kids):
         k_zones = layout_tree(k, gap_x, gap_y)
         # Plus petit décalage qui évite tout chevauchement avec les branches déjà placées
         shift = max(
@@ -188,6 +199,8 @@ def layout_tree(node: dict, gap_x: int = 6, gap_y: int = 32):
              if y0 < py1 and py0 < y1),
             default=0,
         )
+        if label and i == 1:  # la date doit tenir entre les traits des deux parents
+            shift = max(shift, centers[0] + label_w + 8)
         centers.append(shift)
         placed.extend((x0 + shift, x1 + shift, y0, y1) for x0, x1, y0, y1 in k_zones)
 
@@ -196,6 +209,8 @@ def layout_tree(node: dict, gap_x: int = 6, gap_y: int = 32):
     for k, c in zip(kids, centers):
         k["dx"] = c - mid
     zones.append((centers[0] - mid, centers[-1] - mid, h, h + gap_y))  # traits de liaison
+    if label and len(kids) == 1:
+        zones.append((0, label_w + 4, h, h + gap_y))  # date à droite du trait
     top = h + gap_y
     zones.extend((x0 - mid, x1 - mid, y0 + top, y1 + top) for x0, x1, y0, y1 in placed)
     return zones
@@ -235,6 +250,14 @@ def render_svg(root_node: dict, gap_x: int = 6, gap_y: int = 32, ascending: bool
             shapes.append(
                 f'<line x1="{centers[0]}" y1="{flip(mid_y)}" x2="{centers[-1]}" y2="{flip(mid_y)}" stroke="#64748b" stroke-width="1"/>'
             )
+        label = union_label(node)
+        if label:  # au milieu, juste au-dessus du trait horizontal ; à droite du trait s'il n'y a qu'un parent
+            color, weight = PALETTE["union"]
+            x, anchor = (cx + 4, "start") if len(kids) == 1 else ((centers[0] + centers[-1]) / 2, "middle")
+            shapes.append(
+                f'<text x="{x}" y="{flip(mid_y) - 3}" text-anchor="{anchor}" font-size="9.5" '
+                f'font-family="system-ui, sans-serif" fill="{color}" font-weight="{weight}">{escape(label)}</text>'
+            )
 
     draw(root_node, 14 - min_x, 14)
     title, detail = page_labels(ascending)
@@ -254,6 +277,8 @@ def render_svg_vertical(
 ) -> str:
     """Affiche l'arbre de gauche à droite en hauteur très compacte, chaque case centrée sur les suivantes."""
     shapes = []
+    if ascending:
+        root_node = with_union_lines(root_node)
 
     def calc_box_h(node):
         return len(node["lines"]) * line_h + 4
