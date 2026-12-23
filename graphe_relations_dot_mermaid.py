@@ -23,6 +23,11 @@ def safe_id(xref: str) -> str:
     return re.sub(r"[^A-Za-z0-9_]", "_", xref).strip("_") or "node"
 
 
+def gen_id(g: int) -> str:
+    """Identifiant DOT du libellé d'une génération ; le préfixe évite toute confusion avec une personne."""
+    return f"GEN_{g:+d}".replace("+", "p").replace("-", "m")
+
+
 def esc_dot(text: str) -> str:
     return text.replace("\\", "\\\\").replace('"', '\\"')
 
@@ -116,6 +121,9 @@ def render_dot(
     for g in sorted_gens:
         out.append(f"  // Génération {g:+d}")
         out.append("  { rank=same;")
+        out.append(
+            f'    {gen_id(g)} [label="Gén. {g:+d}", shape=plaintext, style="", fontcolor="#475569", fontsize=8];'
+        )
         for pid in sorted(gen_layers[g], key=lambda x: (distances[x], individuals[x]["name"])):
             sid = safe_id(pid)
             d = distances[pid]
@@ -128,6 +136,8 @@ def render_dot(
             label = html_label(individuals[pid], dates, pid in cut)
             border = SEX_COLORS.get(individuals[pid].get("SEX"), "#94a3b8")
             out.append(f'    {sid} [label={label}, fillcolor="{fill}", fontcolor="{fc}", color="{border}", penwidth=1.6];')
+            # Lien invisible : garde le libellé avant toutes les fiches de sa génération
+            out.append(f"    {gen_id(g)} -> {sid} [style=invis, weight=0];")
         out.append("  }")
 
         # Sous-rang dédié aux pastilles d'union juste en dessous des parents
@@ -145,6 +155,11 @@ def render_dot(
                 )
             out.append("  }")
         out.append("")
+
+    # Aligne les libellés de génération entre eux
+    for g, following in zip(sorted_gens, sorted_gens[1:]):
+        out.append(f"  {gen_id(g)} -> {gen_id(following)} [style=invis, weight=100];")
+    out.append("")
 
     # Clusters invisibles par couple/union pour garder chaque famille groupée
     # et liaisons parents -> union (poids fort) -> enfants
@@ -294,6 +309,8 @@ def render_svg_page(svg: str, root_id: str, individuals: dict, distances: dict, 
             return f'<g class="rel-line" data-fam="{escape(fid)}">'
         if title in unions:
             return f'<g class="union-badge" data-fam="{escape(unions[title])}" style="cursor:pointer">'
+        if title not in people:  # libellé de génération
+            return "<g>"
         pid = people[title]
         root_attr = " data-racine" if pid == root_id else ""
         return (
