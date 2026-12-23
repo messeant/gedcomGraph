@@ -54,8 +54,13 @@ SCRIPT = """
     y = -HAUT / z;
     appliquer();
   }
+  // Rectangle d'un élément dans le repère de l'arbre, transformations comprises
+  function rectangle(el) {
+    const b = el.getBBox(), m = svg.getScreenCTM().inverse().multiply(el.getScreenCTM());
+    return { x: m.a * b.x + m.e, y: m.d * b.y + m.f, width: m.a * b.width, height: m.d * b.height };
+  }
   function centrer(noeud) {
-    const b = noeud.getBBox();
+    const b = rectangle(noeud);
     x = b.x + b.width / 2 - innerWidth / z / 2;
     y = b.y + b.height / 2 - innerHeight / z / 2;
     appliquer();
@@ -124,7 +129,7 @@ SCRIPT = """
     resultats = noeuds.filter(n => mots.every(m => n.nom.includes(m))).map(n => n.el);
     if (!resultats.length) { compteur.textContent = 'Aucun résultat'; return; }
     cadres = resultats.map(el => {
-      const b = el.getBBox(), r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      const b = rectangle(el), r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       const attrs = { x: b.x - 3, y: b.y - 3, width: b.width + 6, height: b.height + 6, rx: 4, class: 'trouve' };
       for (const [k, v] of Object.entries(attrs)) r.setAttribute(k, v);
       svg.appendChild(r);
@@ -143,6 +148,59 @@ SCRIPT = """
   addEventListener('afterprint', appliquer);
 
   tailleReelle();
+})();
+"""
+
+HOVER_STYLE = """
+  .badge-demo { display: inline-block; background: #dc2626; color: #fff; font-weight: 700;
+                border-radius: 3px; padding: 0 5px; font-size: 10px; margin-right: 4px; }
+  .dimmed { opacity: 0.16; }
+  .active-line, .active-line path { stroke-width: 2.6 !important; opacity: 1 !important; }
+  .node, .union-badge, .rel-line, .rel-halo { transition: opacity 0.15s ease; }
+"""
+
+# Surbrillance des liens au survol : individus .node[data-fams], unions .union-badge[data-fam],
+# liens .rel-line[data-fam] (et .rel-halo[data-fam] pour leur contour)
+HOVER_SCRIPT = """
+(() => {
+  const lines = Array.from(document.querySelectorAll('.rel-line'));
+  const halos = Array.from(document.querySelectorAll('.rel-halo'));
+  const badges = Array.from(document.querySelectorAll('.union-badge'));
+  const nodes = Array.from(document.querySelectorAll('.node'));
+
+  function highlightFams(famSet) {
+    if (!famSet || famSet.size === 0) {
+      [...lines, ...halos, ...badges, ...nodes].forEach(el => {
+        el.classList.remove('dimmed', 'active-line');
+      });
+      return;
+    }
+    lines.forEach(el => {
+      const match = famSet.has(el.dataset.fam);
+      el.classList.toggle('dimmed', !match);
+      el.classList.toggle('active-line', match);
+    });
+    halos.forEach(el => el.classList.toggle('dimmed', !famSet.has(el.dataset.fam)));
+    badges.forEach(el => el.classList.toggle('dimmed', !famSet.has(el.dataset.fam)));
+    nodes.forEach(el => {
+      const nf = (el.dataset.fams || '').split(',').filter(Boolean);
+      el.classList.toggle('dimmed', !nf.some(f => famSet.has(f)));
+    });
+  }
+
+  nodes.forEach(n => {
+    n.addEventListener('mouseenter', () => {
+      const fs = new Set((n.dataset.fams || '').split(',').filter(Boolean));
+      highlightFams(fs);
+      n.classList.remove('dimmed');
+    });
+    n.addEventListener('mouseleave', () => highlightFams(null));
+  });
+
+  badges.forEach(b => {
+    b.addEventListener('mouseenter', () => highlightFams(new Set([b.dataset.fam])));
+    b.addEventListener('mouseleave', () => highlightFams(null));
+  });
 })();
 """
 

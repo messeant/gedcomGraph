@@ -7,7 +7,8 @@
       "Read(./**/*.html)",
       "Read(./**/*.dot)",
       "Read(./**/*.mmd)",
-      "Read(./**/*.pdf)"
+      "Read(./**/*.pdf)",
+      "Read(./**/*.svg)"
     ]
   }
 }

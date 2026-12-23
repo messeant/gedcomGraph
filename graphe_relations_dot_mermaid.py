@@ -1,11 +1,14 @@
 import re
 import shutil
 import subprocess
+from html import escape, unescape
 from pathlib import Path
 
 from gedcom import PROJET, SORTIES, argument_parser, collect_subgraph, load_from_args, person_lines
+from page_html import HOVER_SCRIPT, HOVER_STYLE, build_page
 
-PDF_TIMEOUT = 300  # secondes
+GRAPHVIZ_TIMEOUT = 300  # secondes
+SVG_SCALE = 1.5  # agrandissement dans la page web (les textes du .dot font 7,5 pt)
 
 
 def safe_id(xref: str) -> str:
@@ -176,32 +179,87 @@ def find_dot():
     return str(local[-1]) if local else shutil.which("dot")
 
 
-def render_pdf(dot_path: Path, pdf_path: Path) -> str:
-    """Crée le PDF ; retourne "" si tout va bien, sinon l'explication. L'ancien PDF n'est remplacé qu'en cas de succès."""
+def render_graphviz(dot_path: Path, targets: list) -> tuple:
+    """Crée les fichiers demandés (.svg, .pdf) en un seul calcul ; retourne (fichiers créés, problèmes).
+
+    Un ancien fichier n'est remplacé que si le nouveau est complet.
+    """
     exe = find_dot()
     if not exe:
-        return "Graphviz est introuvable."
-    tmp = pdf_path.with_suffix(".tmp.pdf")
+        return [], ["Graphviz est introuvable."]
+    temps = {target: target.with_suffix(".tmp" + target.suffix) for target in targets}
+    command = [exe, str(dot_path)]
+    for target, tmp in temps.items():
+        command += ["-T" + target.suffix[1:], "-o", str(tmp)]
+    created, problems = [], []
     try:
         res = subprocess.run(
-            [exe, "-Tpdf", str(dot_path), "-o", str(tmp)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=PDF_TIMEOUT,
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=GRAPHVIZ_TIMEOUT
         )
-        if res.returncode != 0 or not tmp.is_file() or tmp.stat().st_size == 0:
-            return f"Graphviz a échoué : {res.stderr.strip()[:500] or f'code {res.returncode}'}"
-        tmp.replace(pdf_path)
+        if res.returncode != 0:
+            return [], [f"Graphviz a échoué : {res.stderr.strip()[:500] or f'code {res.returncode}'}"]
+        for target, tmp in temps.items():
+            if not tmp.is_file() or tmp.stat().st_size == 0:
+                problems.append(f"{target.name} n'a pas été produit par Graphviz.")
+                continue
+            try:
+                tmp.replace(target)
+                created.append(target)
+            except PermissionError:
+                problems.append(f"{target.name} est inaccessible ; fermez-le s'il est ouvert, puis relancez.")
     except subprocess.TimeoutExpired:
-        return f"Graphviz a dépassé {PDF_TIMEOUT} secondes ; essayez une --distance plus petite."
-    except PermissionError:
-        return f"{pdf_path.name} est inaccessible ; fermez-le s'il est ouvert, puis relancez."
+        problems.append(f"Graphviz a dépassé {GRAPHVIZ_TIMEOUT} secondes ; essayez une --distance plus petite.")
     except OSError as err:
-        return f"Erreur : {err}"
+        problems.append(f"Erreur : {err}")
     finally:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
-    return ""
+        for tmp in temps.values():
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return created, problems
+
+
+def render_svg_page(svg: str, root_id: str, individuals: dict, distances: dict, active_fams: dict, max_dist: int) -> str:
+    """Intègre le SVG de Graphviz dans une page web, avec recherche et surbrillance des liens."""
+    people = {safe_id(pid): pid for pid in distances}
+    unions = {f"U_{safe_id(fid)}": fid for fid in active_fams}
+    fams_of = {pid: [] for pid in distances}
+    for fid, fam in active_fams.items():
+        for pid in fam["parents"] + fam["children"]:
+            fams_of[pid].append(fid)
+
+    def annotate(m):
+        """Remplace le <title> technique de Graphviz par les attributs qu'attend la page."""
+        kind, title = m.group(1), unescape(m.group(2))
+        if kind == "edge":
+            fid = next((unions[end] for end in title.split("->") if end in unions), "")
+            return f'<g class="rel-line" data-fam="{escape(fid)}">'
+        if title in unions:
+            return f'<g class="union-badge" data-fam="{escape(unions[title])}" style="cursor:pointer">'
+        pid = people[title]
+        root_attr = " data-racine" if pid == root_id else ""
+        return (
+            f'<g class="node" data-nom="{escape(individuals[pid]["name"])}" '
+            f'data-fams="{escape(",".join(fams_of[pid]))}"{root_attr} style="cursor:pointer">'
+        )
+
+    size = re.search(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"', svg)
+    width, height = (float(v) * SVG_SCALE for v in size.groups())
+    content = svg[svg.index(">", size.end()) + 1:svg.rindex("</svg>")]
+    content = re.sub(r'<g id="[^"]*" class="(node|edge)">\s*<title>(.*?)</title>', annotate, content)
+    content = re.sub(r"<title>.*?</title>|<!--.*?-->", "", content, flags=re.S)
+
+    name = individuals[root_id]["name"]
+    info = (
+        f"<strong>{escape(name)}</strong> — Dist. max : {max_dist} | Individus : {len(distances)} | "
+        "<em>Survolez une fiche ou une union pour isoler ses liens</em>"
+    )
+    return build_page(
+        f"Graphe des relations — {name} (distance {max_dist})",
+        f'<g transform="scale({SVG_SCALE})">{content}</g>', width, height, info,
+        background="#f8fafc", extra_style=HOVER_STYLE, extra_script=HOVER_SCRIPT,
+    )
 
 
 if __name__ == "__main__":
@@ -210,7 +268,7 @@ if __name__ == "__main__":
     ROOT_ID = "@I75@"
     MAX_DIST = 3
 
-    parser = argument_parser("Graphe des relations d'une personne (DOT, Mermaid et PDF).", GED_PATH, ROOT_ID, MAX_DIST)
+    parser = argument_parser("Graphe des relations d'une personne (DOT, Mermaid, SVG, page web et PDF).", GED_PATH, ROOT_ID, MAX_DIST)
     parser.add_argument("--sans-pdf", action="store_true", help="ne pas créer le PDF")
     args = parser.parse_args()
     ind, fam, root_id = load_from_args(args)
@@ -223,7 +281,15 @@ if __name__ == "__main__":
     out_mmd.write_text(render_mermaid(root_id, ind, *graph), encoding="utf-8")
     print(f"Fichiers générés :\n  {out_dot}\n  {out_mmd}")
 
-    if not args.sans_pdf:
-        print("Création du PDF…", flush=True)
-        problem = render_pdf(out_dot, out_pdf)
-        print(f"PDF non créé : {problem}" if problem else f"  {out_pdf}")
+    out_svg = SORTIES / "arbre_relations.svg"
+    out_html = SORTIES / "arbre_relations_graphviz.html"
+    print("Calcul du graphe par Graphviz…", flush=True)
+    created, problems = render_graphviz(out_dot, [out_svg] if args.sans_pdf else [out_svg, out_pdf])
+    if out_svg in created:
+        page = render_svg_page(out_svg.read_text(encoding="utf-8"), root_id, ind, graph[0], graph[2], args.distance)
+        out_html.write_text(page, encoding="utf-8")
+        created.append(out_html)
+    for path in created:
+        print(f"  {path}")
+    for problem in problems:
+        print(f"Attention : {problem}")

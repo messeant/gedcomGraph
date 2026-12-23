@@ -2,60 +2,7 @@ from collections import deque
 from html import escape
 
 from gedcom import SORTIES, argument_parser, collect_subgraph, load_from_args, person_lines
-from page_html import build_page
-
-
-HOVER_STYLE = """
-  .badge-demo { display: inline-block; background: #dc2626; color: #fff; font-weight: 700;
-                border-radius: 3px; padding: 0 5px; font-size: 10px; margin-right: 4px; }
-  .dimmed { opacity: 0.16; }
-  .active-line { stroke-width: 2.6 !important; opacity: 1 !important; }
-  .node, .union-badge, .rel-line, .rel-halo { transition: opacity 0.15s ease; }
-"""
-
-# Surbrillance des liens au survol d'un individu ou d'une union
-HOVER_SCRIPT = """
-(() => {
-  const lines = Array.from(document.querySelectorAll('.rel-line'));
-  const halos = Array.from(document.querySelectorAll('.rel-halo'));
-  const badges = Array.from(document.querySelectorAll('.union-badge'));
-  const nodes = Array.from(document.querySelectorAll('.node'));
-
-  function highlightFams(famSet) {
-    if (!famSet || famSet.size === 0) {
-      [...lines, ...halos, ...badges, ...nodes].forEach(el => {
-        el.classList.remove('dimmed', 'active-line');
-      });
-      return;
-    }
-    lines.forEach(el => {
-      const match = famSet.has(el.dataset.fam);
-      el.classList.toggle('dimmed', !match);
-      el.classList.toggle('active-line', match);
-    });
-    halos.forEach(el => el.classList.toggle('dimmed', !famSet.has(el.dataset.fam)));
-    badges.forEach(el => el.classList.toggle('dimmed', !famSet.has(el.dataset.fam)));
-    nodes.forEach(el => {
-      const nf = (el.dataset.fams || '').split(',').filter(Boolean);
-      el.classList.toggle('dimmed', !nf.some(f => famSet.has(f)));
-    });
-  }
-
-  nodes.forEach(n => {
-    n.addEventListener('mouseenter', () => {
-      const fs = new Set((n.dataset.fams || '').split(',').filter(Boolean));
-      highlightFams(fs);
-      n.classList.remove('dimmed');
-    });
-    n.addEventListener('mouseleave', () => highlightFams(null));
-  });
-
-  badges.forEach(b => {
-    b.addEventListener('mouseenter', () => highlightFams(new Set([b.dataset.fam])));
-    b.addEventListener('mouseleave', () => highlightFams(null));
-  });
-})();
-"""
+from page_html import HOVER_SCRIPT, HOVER_STYLE, build_page
 
 
 def plan_unions(active_fams: dict, pos: dict, sizes: dict, generations: dict) -> dict:
