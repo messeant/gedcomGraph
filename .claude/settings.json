@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(./**/*.ged)",
+      "Edit(./**/*.ged)",
+      "Read(./**/*.html)",
+      "Read(./**/*.dot)",
+      "Read(./**/*.mmd)",
+      "Read(./**/*.pdf)"
+    ]
+  }
+}
