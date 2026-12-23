@@ -139,6 +139,7 @@ def parse_gedcom(path: str):
                         "fams": [],
                         "BIRT": "",
                         "DEAT": "",
+                        "SEX": "",
                     }
                 elif tag == "FAM" and xref:
                     cur, rec = xref, "FAM"
@@ -157,6 +158,8 @@ def parse_gedcom(path: str):
                         individuals[cur]["famc"].append(val)
                     elif tag == "FAMS":
                         individuals[cur]["fams"].append(val)
+                    elif tag == "SEX":
+                        individuals[cur]["SEX"] = val[:1].upper()
                     elif tag in ("BIRT", "DEAT"):
                         ev = tag
                 elif rec == "FAM":
@@ -264,10 +267,11 @@ def ask(question: str, default: str, convert=str):
 def argument_parser(description: str, fichier: str, personne: str, distance: int | None = None, demander: bool = False):
     """Options communes ; --distance n'est proposé que si une valeur par défaut est donnée.
 
-    demander : si --personne est absent, load_from_args pose la question à l'écran.
+    demander : --personne et --distance restent vides (None) s'ils sont absents de la commande. load_from_args
+    demande alors la personne à l'écran ; la distance est à demander par le script (défaut : distance_defaut).
     """
     parser = argparse.ArgumentParser(description=description)
-    parser.set_defaults(personne_defaut=personne)
+    parser.set_defaults(personne_defaut=personne, distance_defaut=distance)
     parser.add_argument("--fichier", default=str(PROJET / fichier), help=f"fichier GEDCOM (par défaut : {fichier})")
     parser.add_argument(
         "--personne", default=None if demander else personne,
@@ -275,7 +279,7 @@ def argument_parser(description: str, fichier: str, personne: str, distance: int
     )
     if distance is not None:
         parser.add_argument(
-            "--distance", type=distance_valide, default=distance,
+            "--distance", type=distance_valide, default=None if demander else distance,
             help=f"nombre maximal de liens depuis la personne (par défaut : {distance})",
         )
     return parser

@@ -4,11 +4,18 @@ import subprocess
 from html import escape, unescape
 from pathlib import Path
 
-from gedcom import PROJET, SORTIES, argument_parser, collect_subgraph, load_from_args, person_lines
+from gedcom import (
+    PROJET, SORTIES, argument_parser, ask, collect_subgraph, distance_valide, load_from_args, person_lines,
+)
 from page_html import HOVER_SCRIPT, HOVER_STYLE, build_page
 
 GRAPHVIZ_TIMEOUT = 300  # secondes
 SVG_SCALE = 1.5  # agrandissement dans la page web (les textes du .dot font 7,5 pt)
+
+PAGE_SIZES = {"a4": (595.28, 841.89), "a3": (841.89, 1190.55)}  # largeur et hauteur en points
+PAGE_MARGIN = 28  # points, environ 1 cm
+RANKDIR = {"haut-bas": "TB", "gauche-droite": "LR"}
+SEX_COLORS = {"M": "#60a5fa", "F": "#f472b6"}  # bordure des fiches ; gris si le sexe est inconnu
 
 
 def safe_id(xref: str) -> str:
@@ -24,7 +31,45 @@ def esc_mermaid(text: str) -> str:
     return text.replace('"', "'").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def render_dot(root_id: str, individuals: dict, distances: dict, generations: dict, active_fams: dict) -> str:
+def cut_people(individuals: dict, families: dict, distances: dict) -> set:
+    """Personnes affichées dont un parent, conjoint, enfant, frère ou sœur connu n'est pas affiché."""
+    cut = set()
+    for pid in distances:
+        for fid in individuals[pid]["famc"] + individuals[pid]["fams"]:
+            fam = families.get(fid, {})
+            members = fam.get("HUSB", []) + fam.get("WIFE", []) + fam.get("CHIL", [])
+            if any(m in individuals and m not in distances for m in members):
+                cut.add(pid)
+    return cut
+
+
+def couple_cluster(fid: str, fam: dict) -> list:
+    """Groupe invisible qui garde un couple et son union côte à côte ; vide s'il n'y a qu'un parent."""
+    if len(fam["parents"]) < 2:
+        return []
+    members = " ".join(f"{safe_id(p)};" for p in fam["parents"])
+    return [f'  subgraph cluster_U_{safe_id(fid)} {{ style="invis"; margin=2; {members} U_{safe_id(fid)}; }}']
+
+
+def html_label(ind: dict, date_color: str, is_cut: bool) -> str:
+    """Libellé HTML de Graphviz : prénoms, nom en gras, dates plus petites, « … » si la famille continue."""
+    out = []
+    for txt, role in person_lines(ind):
+        txt = escape(txt, quote=False)
+        if role == "nom":
+            txt = f"<b>{txt}</b>"
+        elif role in ("birt", "deat"):
+            txt = f'<font point-size="6.5" color="{date_color}">{txt}</font>'
+        out.append(txt)
+    if is_cut:
+        out.append(f'<font color="{date_color}">…</font>')
+    return "<" + "<br/>".join(out) + ">"
+
+
+def render_dot(
+    root_id: str, individuals: dict, distances: dict, generations: dict, active_fams: dict,
+    cut: set = frozenset(), rankdir: str = "TB",
+) -> str:
     """Génère un graphe Graphviz DOT compact optimisé pour limiter les croisements :
     - remincross, mclimit, nslimit, splines=polyline, concentrate=true
     - clusters invisibles par couple + pastille d'union juste en dessous des parents
@@ -47,7 +92,7 @@ def render_dot(root_id: str, individuals: dict, distances: dict, generations: di
     out = [
         "digraph ArbreGenealogique {",
         "  graph [",
-        "    rankdir=TB,",
+        f"    rankdir={rankdir},",
         "    splines=polyline,",
         "    nodesep=0.16,",
         "    ranksep=0.24,",
@@ -74,16 +119,15 @@ def render_dot(root_id: str, individuals: dict, distances: dict, generations: di
         for pid in sorted(gen_layers[g], key=lambda x: (distances[x], individuals[x]["name"])):
             sid = safe_id(pid)
             d = distances[pid]
-            label = "\\n".join(esc_dot(line) for line, _ in person_lines(individuals[pid]))
             if d == 0:
-                fill, fc, col, pw = "#0f172a", "#ffffff", "#0f172a", "2"
+                fill, fc, dates = "#0f172a", "#ffffff", "#cbd5e1"
             elif d == 1:
-                fill, fc, col, pw = "#1d4ed8", "#ffffff", "#1e3a8a", "1.4"
+                fill, fc, dates = "#1d4ed8", "#ffffff", "#dbeafe"
             else:
-                fill, fc, col, pw = "#ffffff", "#0f172a", "#475569", "1"
-            out.append(
-                f'    {sid} [label="{label}", fillcolor="{fill}", fontcolor="{fc}", color="{col}", penwidth={pw}];'
-            )
+                fill, fc, dates = "#ffffff", "#0f172a", "#64748b"
+            label = html_label(individuals[pid], dates, pid in cut)
+            border = SEX_COLORS.get(individuals[pid].get("SEX"), "#94a3b8")
+            out.append(f'    {sid} [label={label}, fillcolor="{fill}", fontcolor="{fc}", color="{border}", penwidth=1.6];')
         out.append("  }")
 
         # Sous-rang dédié aux pastilles d'union juste en dessous des parents
@@ -109,13 +153,7 @@ def render_dot(root_id: str, individuals: dict, distances: dict, generations: di
         ps = fam["parents"]
         link_color = fam_palette[idx % len(fam_palette)]
 
-        if len(ps) >= 2:
-            out.append(f"  subgraph cluster_U_{safe_id(fid)} {{")
-            out.append('    style="invis"; margin=2;')
-            for p in ps:
-                out.append(f"    {safe_id(p)};")
-            out.append(f"    {ufid};")
-            out.append("  }")
+        out += couple_cluster(fid, fam)
 
         for p in ps:
             out.append(
@@ -131,14 +169,17 @@ def render_dot(root_id: str, individuals: dict, distances: dict, generations: di
     return "\n".join(out)
 
 
-def render_mermaid(root_id: str, individuals: dict, distances: dict, generations: dict, active_fams: dict) -> str:
-    """Génère un diagramme Mermaid (flowchart TD) avec pastilles d'union et classes de style."""
+def render_mermaid(
+    root_id: str, individuals: dict, distances: dict, generations: dict, active_fams: dict,
+    cut: set = frozenset(), rankdir: str = "TB",
+) -> str:
+    """Génère un diagramme Mermaid (flowchart) avec pastilles d'union et classes de style."""
     gen_layers = {}
     for pid, g in generations.items():
         gen_layers.setdefault(g, []).append(pid)
 
     out = [
-        "flowchart TD",
+        "flowchart LR" if rankdir == "LR" else "flowchart TD",
         "  classDef root fill:#0f172a,stroke:#0f172a,color:#ffffff,stroke-width:2px;",
         "  classDef near fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff,stroke-width:1.4px;",
         "  classDef other fill:#ffffff,stroke:#475569,color:#0f172a,stroke-width:1px;",
@@ -149,11 +190,13 @@ def render_mermaid(root_id: str, individuals: dict, distances: dict, generations
     for g in sorted(gen_layers.keys()):
         g_name = f"G{g:+d}".replace("+", "p").replace("-", "m")
         out.append(f'  subgraph {g_name}["Génération {g:+d}"]')
-        out.append("    direction LR")
+        out.append("    direction TB" if rankdir == "LR" else "    direction LR")
         for pid in sorted(gen_layers[g], key=lambda x: (distances[x], individuals[x]["name"])):
             sid = safe_id(pid)
             d = distances[pid]
             label = "<br/>".join(esc_mermaid(line) for line, _ in person_lines(individuals[pid]))
+            if pid in cut:
+                label += "<br/>…"
             cls = "root" if d == 0 else ("near" if d == 1 else "other")
             out.append(f'    {sid}["{label}"]:::{cls}')
         out.append("  end")
@@ -179,7 +222,21 @@ def find_dot():
     return str(local[-1]) if local else shutil.which("dot")
 
 
-def render_graphviz(dot_path: Path, targets: list) -> tuple:
+def svg_size(svg: str) -> tuple:
+    """Largeur et hauteur, en points, d'un SVG de Graphviz."""
+    size = re.search(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"', svg)
+    return float(size.group(1)), float(size.group(2))
+
+
+def page_options(paper: str, width: float, height: float) -> tuple:
+    """Options Graphviz qui centrent le dessin sur une page, en portrait ou en paysage selon sa forme."""
+    page_w, page_h = sorted(PAGE_SIZES[paper], reverse=width > height)
+    zoom = min(1, (page_w - 2 * PAGE_MARGIN) / width, (page_h - 2 * PAGE_MARGIN) / height)
+    # margin=0 : sinon Graphviz ajoute sa propre marge et la page dépasse le format
+    return "-Gmargin=0", f"-Gviewport={page_w:.2f},{page_h:.2f},{zoom:.4f}"
+
+
+def render_graphviz(dot_path: Path, targets: list, options: tuple = ()) -> tuple:
     """Crée les fichiers demandés (.svg, .pdf) en un seul calcul ; retourne (fichiers créés, problèmes).
 
     Un ancien fichier n'est remplacé que si le nouveau est complet.
@@ -188,7 +245,7 @@ def render_graphviz(dot_path: Path, targets: list) -> tuple:
     if not exe:
         return [], ["Graphviz est introuvable."]
     temps = {target: target.with_suffix(".tmp" + target.suffix) for target in targets}
-    command = [exe, str(dot_path)]
+    command = [exe, *options, str(dot_path)]
     for target, tmp in temps.items():
         command += ["-T" + target.suffix[1:], "-o", str(tmp)]
     created, problems = [], []
@@ -244,15 +301,15 @@ def render_svg_page(svg: str, root_id: str, individuals: dict, distances: dict, 
             f'data-fams="{escape(",".join(fams_of[pid]))}"{root_attr} style="cursor:pointer">'
         )
 
-    size = re.search(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"', svg)
-    width, height = (float(v) * SVG_SCALE for v in size.groups())
-    content = svg[svg.index(">", size.end()) + 1:svg.rindex("</svg>")]
+    width, height = (v * SVG_SCALE for v in svg_size(svg))
+    content = svg[svg.index(">", svg.index("<svg")) + 1:svg.rindex("</svg>")]
     content = re.sub(r'<g id="[^"]*" class="(node|edge)">\s*<title>(.*?)</title>', annotate, content)
     content = re.sub(r"<title>.*?</title>|<!--.*?-->", "", content, flags=re.S)
 
     name = individuals[root_id]["name"]
     info = (
         f"<strong>{escape(name)}</strong> — Dist. max : {max_dist} | Individus : {len(distances)} | "
+        "Bordure bleue : homme, rose : femme | … : famille non affichée | "
         "<em>Survolez une fiche ou une union pour isoler ses liens</em>"
     )
     return build_page(
@@ -268,27 +325,49 @@ if __name__ == "__main__":
     ROOT_ID = "@I75@"
     MAX_DIST = 3
 
-    parser = argument_parser("Graphe des relations d'une personne (DOT, Mermaid, SVG, page web et PDF).", GED_PATH, ROOT_ID, MAX_DIST)
+    parser = argument_parser(
+        "Graphe des relations d'une personne (DOT, Mermaid, SVG, page web et PDF). "
+        "La personne et la distance sont demandées à l'écran si elles sont absentes.",
+        GED_PATH, ROOT_ID, MAX_DIST, demander=True,
+    )
+    parser.add_argument(
+        "--orientation", choices=list(RANKDIR), default="haut-bas",
+        help="sens des générations ; gauche-droite est plus facile à imprimer pour un grand graphe (par défaut : haut-bas)",
+    )
+    parser.add_argument(
+        "--format", choices=list(PAGE_SIZES), help="ajuster le PDF à une page de ce format (par défaut : taille libre)"
+    )
     parser.add_argument("--sans-pdf", action="store_true", help="ne pas créer le PDF")
     args = parser.parse_args()
     ind, fam, root_id = load_from_args(args)
-    graph = collect_subgraph(root_id, ind, fam, max_dist=args.distance)
+    distance = args.distance
+    if distance is None:
+        distance = ask("Distance maximale, en nombre de liens", str(args.distance_defaut), distance_valide)
+    graph = collect_subgraph(root_id, ind, fam, max_dist=distance)
+    view = {"cut": cut_people(ind, fam, graph[0]), "rankdir": RANKDIR[args.orientation]}
 
     out_dot = SORTIES / "arbre_relations.dot"
     out_mmd = SORTIES / "arbre_relations.mmd"
     out_pdf = SORTIES / "arbre_relations.pdf"
-    out_dot.write_text(render_dot(root_id, ind, *graph), encoding="utf-8")
-    out_mmd.write_text(render_mermaid(root_id, ind, *graph), encoding="utf-8")
-    print(f"Fichiers générés :\n  {out_dot}\n  {out_mmd}")
-
     out_svg = SORTIES / "arbre_relations.svg"
     out_html = SORTIES / "arbre_relations_graphviz.html"
+    out_dot.write_text(render_dot(root_id, ind, *graph, **view), encoding="utf-8")
+    out_mmd.write_text(render_mermaid(root_id, ind, *graph, **view), encoding="utf-8")
+    print(f"Fichiers générés :\n  {out_dot}\n  {out_mmd}")
+
     print("Calcul du graphe par Graphviz…", flush=True)
-    created, problems = render_graphviz(out_dot, [out_svg] if args.sans_pdf else [out_svg, out_pdf])
+    # Un PDF à la taille d'une page demande un second calcul, pour ne pas réduire le SVG
+    paged_pdf = args.format and not args.sans_pdf
+    created, problems = render_graphviz(out_dot, [out_svg] if args.sans_pdf or paged_pdf else [out_svg, out_pdf])
     if out_svg in created:
-        page = render_svg_page(out_svg.read_text(encoding="utf-8"), root_id, ind, graph[0], graph[2], args.distance)
+        svg = out_svg.read_text(encoding="utf-8")
+        page = render_svg_page(svg, root_id, ind, graph[0], graph[2], distance)
         out_html.write_text(page, encoding="utf-8")
         created.append(out_html)
+        if paged_pdf:
+            more, issues = render_graphviz(out_dot, [out_pdf], page_options(args.format, *svg_size(svg)))
+            created += more
+            problems += issues
     for path in created:
         print(f"  {path}")
     for problem in problems:
