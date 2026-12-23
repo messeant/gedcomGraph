@@ -1,7 +1,9 @@
+"""Arbres des descendants ou des ascendants d'une personne, en deux pages HTML."""
+import argparse
 import textwrap
 from html import escape
 
-from gedcom import SORTIES, argument_parser, distance_valide, load_from_args, person_lines
+from gedcom import SORTIES, argument_parser, ask, distance_valide, load_from_args, person_lines
 from page_html import build_page
 
 
@@ -314,37 +316,69 @@ def render_svg_vertical(
     return tree_page(root_node, f"{title} vertical compact", shapes, width, height, detail)
 
 
+def generations_valides(text: str) -> int | str:
+    """Nombre de générations, ou "toutes"."""
+    if text.strip().lower() in ("toutes", "tout", "t"):
+        return "toutes"
+    try:
+        return distance_valide(text)
+    except argparse.ArgumentTypeError:
+        raise argparse.ArgumentTypeError(f"« {text} » n'est ni un nombre entier positif, ni « toutes »") from None
+
+
+def sens_valide(text: str) -> str:
+    """Accepte le numéro du choix ou le début du mot."""
+    answer = text.strip().lower()
+    for number, sens in (("1", "descendants"), ("2", "ascendants")):
+        if answer == number or (answer and sens.startswith(answer)):
+            return sens
+    raise argparse.ArgumentTypeError("Répondez 1 (descendants) ou 2 (ascendants).")
+
+
 if __name__ == "__main__":
-    # Réglages par défaut, modifiables aussi en ligne de commande (voir --help)
+    # Réglages par défaut, modifiables en ligne de commande (voir --help) ou à l'écran
     GED_PATH = "arbre.ged"
     ROOT_ID = "@I531@"
-    MAX_DIST = None  # nombre de générations (None : toutes)
+    MAX_DIST = 3  # nombre de générations, ou "toutes"
     MAX_CHARS = 16  # longueur maximale d'une ligne de nom
 
-    parser = argument_parser("Arbres des descendants ou des ascendants d'une personne (HTML).", GED_PATH, ROOT_ID)
-    parser.add_argument(
-        "--ascendants", action="store_true", help="afficher les ascendants (parents, grands-parents…) au lieu des descendants"
+    parser = argument_parser(
+        "Arbres des descendants ou des ascendants d'une personne (HTML). Les choix absents sont demandés à l'écran.",
+        GED_PATH, ROOT_ID, demander=True,
+    )
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--descendants", dest="sens", action="store_const", const="descendants", help="enfants, petits-enfants…"
+    )
+    group.add_argument(
+        "--ascendants", dest="sens", action="store_const", const="ascendants", help="parents, grands-parents…"
     )
     parser.add_argument(
-        "--distance", type=distance_valide, default=MAX_DIST,
-        help="nombre de générations : 1 = enfants (ou parents), 2 = petits-enfants (ou grands-parents)… "
-             f"(par défaut : {'toutes' if MAX_DIST is None else MAX_DIST})",
+        "--distance", type=generations_valides,
+        help="nombre de générations : 1 = enfants (ou parents), 2 = petits-enfants (ou grands-parents)…, "
+             f"ou « toutes » (par défaut : {MAX_DIST})",
     )
     args = parser.parse_args()
+
+    sens = args.sens or ask("Arbre à créer : 1 = descendants, 2 = ascendants", "1", sens_valide)
     ind, fam, root_id = load_from_args(args)
-    build = build_ancestor_node if args.ascendants else build_node
-    root = build(root_id, ind, fam, set(), max_chars=MAX_CHARS, max_dist=args.distance)
-    kind = "ascendants" if args.ascendants else "descendants"
+    distance = args.distance
+    if distance is None:
+        distance = ask("Nombre de générations, ou « toutes »", str(MAX_DIST), generations_valides)
+
+    ascending = sens == "ascendants"
+    build = build_ancestor_node if ascending else build_node
+    root = build(root_id, ind, fam, set(), max_chars=MAX_CHARS, max_dist=None if distance == "toutes" else distance)
 
     # Version classique (en largeur)
-    out_wide = SORTIES / f"arbre_{kind}_compact.html"
-    out_wide.write_text(render_svg(root, gap_x=6, gap_y=32, ascending=args.ascendants), encoding="utf-8")
+    out_wide = SORTIES / f"arbre_{sens}_compact.html"
+    out_wide.write_text(render_svg(root, gap_x=6, gap_y=32, ascending=ascending), encoding="utf-8")
 
     # Version verticale compacte (de gauche à droite)
-    out_vertical = SORTIES / f"arbre_{kind}_vertical.html"
+    out_vertical = SORTIES / f"arbre_{sens}_vertical.html"
     out_vertical.write_text(
-        render_svg_vertical(root, col_gap=22, gap_y=6, line_h=10.5, font_size=8.5, ascending=args.ascendants),
+        render_svg_vertical(root, col_gap=22, gap_y=6, line_h=10.5, font_size=8.5, ascending=ascending),
         encoding="utf-8",
     )
 
-    print(f"Arbres générés :\n  {out_wide}\n  {out_vertical}")
+    print(f"Arbres générés ({sens}, générations : {distance}) :\n  {out_wide}\n  {out_vertical}")

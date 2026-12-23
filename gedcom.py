@@ -239,12 +239,38 @@ def distance_valide(text: str) -> int:
     return value
 
 
-def argument_parser(description: str, fichier: str, personne: str, distance: int | None = None):
-    """Options communes ; --distance n'est proposé que si une valeur par défaut est donnée."""
+def ask(question: str, default: str, convert=str):
+    """Pose une question à l'écran jusqu'à une réponse valable ; Entrée choisit la valeur par défaut.
+
+    convert transforme la réponse et signale une erreur par ArgumentTypeError ou LookupError.
+    Sans clavier (script lancé par un autre programme), la valeur par défaut est prise directement.
+    """
+    if not sys.stdin or not sys.stdin.isatty():
+        return convert(default)
+    while True:
+        try:
+            answer = input(f"{question} [{default}] : ").strip()
+        except EOFError:  # plus rien à lire : sous Windows, NUL se présente comme un clavier
+            print()
+            return convert(default)
+        except KeyboardInterrupt:
+            sys.exit("\nAbandon.")
+        try:
+            return convert(answer or default)
+        except (argparse.ArgumentTypeError, LookupError) as err:
+            print(err.args[0])
+
+
+def argument_parser(description: str, fichier: str, personne: str, distance: int | None = None, demander: bool = False):
+    """Options communes ; --distance n'est proposé que si une valeur par défaut est donnée.
+
+    demander : si --personne est absent, load_from_args pose la question à l'écran.
+    """
     parser = argparse.ArgumentParser(description=description)
+    parser.set_defaults(personne_defaut=personne)
     parser.add_argument("--fichier", default=str(PROJET / fichier), help=f"fichier GEDCOM (par défaut : {fichier})")
     parser.add_argument(
-        "--personne", default=personne,
+        "--personne", default=None if demander else personne,
         help=f"identifiant (I12) ou nom (\"Jean Dupont\") de la personne de départ (par défaut : {personne.strip('@')})",
     )
     if distance is not None:
@@ -256,7 +282,7 @@ def argument_parser(description: str, fichier: str, personne: str, distance: int
 
 
 def find_person(query: str, individuals: dict) -> str:
-    """Retourne l'identifiant de la personne demandée, ou arrête le script avec une explication."""
+    """Retourne l'identifiant de la personne demandée ; LookupError explique pourquoi elle n'est pas trouvée."""
     wanted = query.strip().strip("@").upper()
     for pid in individuals:
         if pid.strip("@").upper() == wanted:
@@ -271,14 +297,14 @@ def find_person(query: str, individuals: dict) -> str:
     if not found:  # à défaut de mots entiers, accepte des morceaux de mots
         found = [pid for pid, name in names.items() if searched and all(any(w in n for n in name) for w in searched)]
     if not found:
-        sys.exit(f"Personne introuvable : {query}")
+        raise LookupError(f"Personne introuvable : {query}")
     if len(found) > 1:
-        lines = [f"Plusieurs personnes correspondent à « {query} ». Relancez avec un identifiant :"]
+        lines = [f"Plusieurs personnes correspondent à « {query} ». Indiquez un identifiant :"]
         for pid in found[:30]:
             lines.append(f"  {pid.strip('@'):<8} " + " ".join(txt for txt, _ in person_lines(individuals[pid])))
         if len(found) > 30:
             lines.append(f"  … et {len(found) - 30} autres ; précisez le nom.")
-        sys.exit("\n".join(lines))
+        raise LookupError("\n".join(lines))
     return found[0]
 
 
@@ -295,7 +321,16 @@ def load_from_args(args):
     individuals, families = parse_gedcom(str(path))
     if not individuals:
         sys.exit(f"Aucun individu trouvé dans {path.name} : est-ce bien un fichier GEDCOM ?")
-    root_id = find_person(args.personne, individuals)
+    try:
+        if args.personne is None:
+            root_id = ask(
+                "Personne de départ, nom ou identifiant", args.personne_defaut.strip("@"),
+                lambda answer: find_person(answer, individuals),
+            )
+        else:
+            root_id = find_person(args.personne, individuals)
+    except LookupError as err:
+        sys.exit(err.args[0])
     print(f"Personne de départ : {individuals[root_id]['name']} ({root_id.strip('@')})")
     SORTIES.mkdir(exist_ok=True)
     return individuals, families, root_id
