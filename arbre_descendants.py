@@ -64,6 +64,40 @@ def build_node(
     return {"lines": lines, "people": people, "children": children_nodes, "hidden": hidden, "w": node_w, "h": node_h}
 
 
+def build_ancestor_node(
+    pid: str, individuals: dict, families: dict, seen: set, max_chars: int = 16, max_dist: int | None = None,
+    marriage: str | None = None,
+):
+    """Construit l'arbre des ascendants : les "children" d'une case sont ici le père et la mère.
+
+    marriage : texte de l'union des parents, affiché sous le premier des deux (None : rien).
+    """
+    p = individuals.get(pid, {"name": pid, "BIRT": "", "DEAT": ""})
+    fam = next((families[f] for f in p.get("famc", []) if f in families), {})
+    parents = fam.get("HUSB", []) + fam.get("WIFE", []) if pid not in seen else []
+    hidden = max_dist == 0 and bool(parents)
+
+    lines = [("…", "dates")] if hidden else []
+    start = len(lines)
+    lines.extend(individual_lines(p, max_chars))
+    people = [(start, len(lines), p["name"])]
+    if marriage is not None:
+        lines.append((f"&{marriage}", "union"))
+
+    parent_nodes = []
+    if not hidden:
+        next_dist = None if max_dist is None else max_dist - 1
+        for k, parent in enumerate(parents):
+            union = fam.get("MARR", "") if k == 0 and (len(parents) > 1 or fam.get("MARR")) else None
+            parent_nodes.append(
+                build_ancestor_node(parent, individuals, families, seen | {pid}, max_chars, next_dist, union)
+            )
+    return {
+        "lines": lines, "people": people, "children": parent_nodes, "hidden": hidden,
+        "w": max_chars * 6.5 + 10, "h": len(lines) * 13 + 6,
+    }
+
+
 PALETTE = {
     "prenoms": ("#111827", "400"),
     "nom": ("#111827", "700"),
@@ -81,7 +115,7 @@ def draw_texts(node: dict, x: float, first_y: float, line_h: float, font_size: f
     out = []
     for i, (txt, role) in enumerate(node["lines"]):
         if i in starts:
-            root_attr = " data-racine" if is_root and i == 0 else ""
+            root_attr = " data-racine" if is_root and i == node["people"][0][0] else ""
             out.append(f'<g class="node" data-nom="{escape(starts[i])}"{root_attr}>')
         color, weight = PALETTE.get(role, ("#374151", "400"))
         if role in ("prenoms", "nom") and not node["children"] and not node["hidden"]:
@@ -95,13 +129,18 @@ def draw_texts(node: dict, x: float, first_y: float, line_h: float, font_size: f
     return "".join(out)
 
 
-def tree_page(root_node: dict, title: str, shapes: list, width: float, height: float) -> str:
+def tree_page(root_node: dict, title: str, shapes: list, width: float, height: float, detail: str) -> str:
     def count(node):
         return len(node["people"]) + sum(count(k) for k in node["children"])
 
     name = root_node["people"][0][2]
-    info = f"<strong>{escape(name)}</strong> — {count(root_node)} individus, conjoints compris"
+    info = f"<strong>{escape(name)}</strong> — {count(root_node)} individus, {detail}"
     return build_page(f"{title} — {name}", "".join(shapes), width, height, info)
+
+
+def page_labels(ascending: bool) -> tuple:
+    """(début du titre, précision affichée après le nombre d'individus)."""
+    return ("Arbre d'ascendants", "personne de départ comprise") if ascending else ("Arbre de descendants", "conjoints compris")
 
 
 # ---------------------------------------------------------------------------
@@ -160,40 +199,44 @@ def layout_tree(node: dict, gap_x: int = 6, gap_y: int = 32):
     return zones
 
 
-def render_svg(root_node: dict, gap_x: int = 6, gap_y: int = 32) -> str:
+def render_svg(root_node: dict, gap_x: int = 6, gap_y: int = 32, ascending: bool = False) -> str:
+    """Arbre déployé en largeur ; ascending place la personne de départ en bas et ses ascendants au-dessus."""
     zones = layout_tree(root_node, gap_x, gap_y)
     min_x = min(z[0] for z in zones)
     max_x = max(z[1] for z in zones)
+    width = max_x - min_x + 28
+    height = max(z[3] for z in zones) + 34
     shapes = []
 
+    def flip(y):
+        return height - y if ascending else y
+
     def draw(node, cx, y):
-        top = y
+        top = flip(y + node["h"]) if ascending else y
         shapes.append(draw_texts(node, cx, top + 11, 13, 9.5, "middle", node is root_node))
-        bottom = top + node["h"]
+        bottom = y + node["h"]
         kids = node["children"]
         if not kids:
             return
         mid_y = bottom + gap_y / 2
-        shapes.append(f'<line x1="{cx}" y1="{bottom}" x2="{cx}" y2="{mid_y}" stroke="#64748b" stroke-width="1"/>')
+        shapes.append(f'<line x1="{cx}" y1="{flip(bottom)}" x2="{cx}" y2="{flip(mid_y)}" stroke="#64748b" stroke-width="1"/>')
 
         centers = []
         for k in kids:
             k_cx = cx + k["dx"]
             centers.append(k_cx)
             shapes.append(
-                f'<line x1="{k_cx}" y1="{mid_y}" x2="{k_cx}" y2="{mid_y + gap_y/2}" stroke="#64748b" stroke-width="1"/>'
+                f'<line x1="{k_cx}" y1="{flip(mid_y)}" x2="{k_cx}" y2="{flip(mid_y + gap_y/2)}" stroke="#64748b" stroke-width="1"/>'
             )
             draw(k, k_cx, mid_y + gap_y / 2)
         if len(centers) > 1:
             shapes.append(
-                f'<line x1="{centers[0]}" y1="{mid_y}" x2="{centers[-1]}" y2="{mid_y}" stroke="#64748b" stroke-width="1"/>'
+                f'<line x1="{centers[0]}" y1="{flip(mid_y)}" x2="{centers[-1]}" y2="{flip(mid_y)}" stroke="#64748b" stroke-width="1"/>'
             )
 
     draw(root_node, 14 - min_x, 14)
-
-    width = max_x - min_x + 28
-    height = max(z[3] for z in zones) + 34
-    return tree_page(root_node, "Arbre de descendants compact", shapes, width, height)
+    title, detail = page_labels(ascending)
+    return tree_page(root_node, f"{title} compact", shapes, width, height, detail)
 
 
 # ---------------------------------------------------------------------------
@@ -205,9 +248,11 @@ def render_svg_vertical(
     gap_y: int = 6,
     line_h: int = 10.5,
     font_size: float = 8.5,
+    ascending: bool = False,
 ) -> str:
-    """Affiche l'arbre de gauche à droite en hauteur très compacte, chaque ascendant centré verticalement."""
+    """Affiche l'arbre de gauche à droite en hauteur très compacte, chaque case centrée sur les suivantes."""
     shapes = []
+
     def calc_box_h(node):
         return len(node["lines"]) * line_h + 4
 
@@ -265,34 +310,41 @@ def render_svg_vertical(
     draw_v(root_node, 14, 12)
     width = max_x + 20
     height = root_node["sub_h"] + 24
-    return tree_page(root_node, "Arbre de descendants vertical compact", shapes, width, height)
+    title, detail = page_labels(ascending)
+    return tree_page(root_node, f"{title} vertical compact", shapes, width, height, detail)
 
 
 if __name__ == "__main__":
     # Réglages par défaut, modifiables aussi en ligne de commande (voir --help)
     GED_PATH = "arbre.ged"
     ROOT_ID = "@I531@"
-    MAX_DIST = None  # nombre de générations de descendants (None : toutes)
+    MAX_DIST = None  # nombre de générations (None : toutes)
     MAX_CHARS = 16  # longueur maximale d'une ligne de nom
 
-    parser = argument_parser("Arbres des descendants d'une personne (HTML).", GED_PATH, ROOT_ID)
+    parser = argument_parser("Arbres des descendants ou des ascendants d'une personne (HTML).", GED_PATH, ROOT_ID)
+    parser.add_argument(
+        "--ascendants", action="store_true", help="afficher les ascendants (parents, grands-parents…) au lieu des descendants"
+    )
     parser.add_argument(
         "--distance", type=distance_valide, default=MAX_DIST,
-        help="nombre de générations de descendants : 1 = enfants, 2 = petits-enfants… "
+        help="nombre de générations : 1 = enfants (ou parents), 2 = petits-enfants (ou grands-parents)… "
              f"(par défaut : {'toutes' if MAX_DIST is None else MAX_DIST})",
     )
     args = parser.parse_args()
     ind, fam, root_id = load_from_args(args)
-    root = build_node(root_id, ind, fam, set(), max_chars=MAX_CHARS, max_dist=args.distance)
+    build = build_ancestor_node if args.ascendants else build_node
+    root = build(root_id, ind, fam, set(), max_chars=MAX_CHARS, max_dist=args.distance)
+    kind = "ascendants" if args.ascendants else "descendants"
 
     # Version classique (en largeur)
-    out_wide = SORTIES / "arbre_descendants_compact.html"
-    out_wide.write_text(render_svg(root, gap_x=6, gap_y=32), encoding="utf-8")
+    out_wide = SORTIES / f"arbre_{kind}_compact.html"
+    out_wide.write_text(render_svg(root, gap_x=6, gap_y=32, ascending=args.ascendants), encoding="utf-8")
 
-    # Version verticale compacte (ascendants centrés)
-    out_vertical = SORTIES / "arbre_descendants_vertical.html"
+    # Version verticale compacte (de gauche à droite)
+    out_vertical = SORTIES / f"arbre_{kind}_vertical.html"
     out_vertical.write_text(
-        render_svg_vertical(root, col_gap=22, gap_y=6, line_h=10.5, font_size=8.5), encoding="utf-8"
+        render_svg_vertical(root, col_gap=22, gap_y=6, line_h=10.5, font_size=8.5, ascending=args.ascendants),
+        encoding="utf-8",
     )
 
     print(f"Arbres générés :\n  {out_wide}\n  {out_vertical}")
