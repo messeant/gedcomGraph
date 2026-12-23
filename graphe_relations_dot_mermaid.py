@@ -17,6 +17,10 @@ PAGE_MARGIN = 28  # points, environ 1 cm
 RANKDIR = {"haut-bas": "TB", "gauche-droite": "LR"}
 SEX_COLORS = {"M": "#60a5fa", "F": "#f472b6"}  # bordure des fiches ; gris si le sexe est inconnu
 
+# Fond des fiches selon la distance à la personne de départ ; blanc au-delà
+DIST_COLORS = {0: "#d1d5db", 1: "#bfdbfe", 2: "#bbf7d0", 3: "#fef3c7"}  # gris clair, bleu pastel, vert pastel, crème
+UNION_FILL, UNION_BORDER, UNION_TEXT = "#fecaca", "#f87171", "#7f1d1d"  # rouge pastel
+
 
 def safe_id(xref: str) -> str:
     """Transforme un identifiant GEDCOM @I1@ en identifiant DOT/Mermaid sûr."""
@@ -127,15 +131,10 @@ def render_dot(
         for pid in sorted(gen_layers[g], key=lambda x: (distances[x], individuals[x]["name"])):
             sid = safe_id(pid)
             d = distances[pid]
-            if d == 0:
-                fill, fc, dates = "#0f172a", "#ffffff", "#cbd5e1"
-            elif d == 1:
-                fill, fc, dates = "#1d4ed8", "#ffffff", "#dbeafe"
-            else:
-                fill, fc, dates = "#ffffff", "#0f172a", "#64748b"
-            label = html_label(individuals[pid], dates, pid in cut)
+            fill = DIST_COLORS.get(d, "#ffffff")
+            label = html_label(individuals[pid], "#475569", pid in cut)
             border = SEX_COLORS.get(individuals[pid].get("SEX"), "#94a3b8")
-            out.append(f'    {sid} [label={label}, fillcolor="{fill}", fontcolor="{fc}", color="{border}", penwidth=1.6];')
+            out.append(f'    {sid} [label={label}, fillcolor="{fill}", fontcolor="#0f172a", color="{border}", penwidth=1.6];')
             # Lien invisible : garde le libellé avant toutes les fiches de sa génération
             out.append(f"    {gen_id(g)} -> {sid} [style=invis, weight=0];")
         out.append("  }")
@@ -150,7 +149,7 @@ def render_dot(
                 ulabel = f"&{marr}" if marr else "&"
                 out.append(
                     f'    {ufid} [label="{esc_dot(ulabel)}", shape=box, style="rounded,filled", '
-                    f'fillcolor="#dc2626", fontcolor="#ffffff", color="#991b1b", fontsize=6.2, '
+                    f'fillcolor="{UNION_FILL}", fontcolor="{UNION_TEXT}", color="{UNION_BORDER}", fontsize=6.2, '
                     f'margin="0.03,0.01", height=0.16, width=0.28];'
                 )
             out.append("  }")
@@ -195,10 +194,12 @@ def render_mermaid(
 
     out = [
         "flowchart LR" if rankdir == "LR" else "flowchart TD",
-        "  classDef root fill:#0f172a,stroke:#0f172a,color:#ffffff,stroke-width:2px;",
-        "  classDef near fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff,stroke-width:1.4px;",
+        f"  classDef root fill:{DIST_COLORS[0]},stroke:#475569,color:#0f172a,stroke-width:2px;",
+        f"  classDef dist1 fill:{DIST_COLORS[1]},stroke:#475569,color:#0f172a,stroke-width:1px;",
+        f"  classDef dist2 fill:{DIST_COLORS[2]},stroke:#475569,color:#0f172a,stroke-width:1px;",
+        f"  classDef dist3 fill:{DIST_COLORS[3]},stroke:#475569,color:#0f172a,stroke-width:1px;",
         "  classDef other fill:#ffffff,stroke:#475569,color:#0f172a,stroke-width:1px;",
-        "  classDef union fill:#dc2626,stroke:#991b1b,color:#ffffff,stroke-width:1px;",
+        f"  classDef union fill:{UNION_FILL},stroke:{UNION_BORDER},color:{UNION_TEXT},stroke-width:1px;",
         "",
     ]
 
@@ -212,7 +213,7 @@ def render_mermaid(
             label = "<br/>".join(esc_mermaid(line) for line, _ in person_lines(individuals[pid]))
             if pid in cut:
                 label += "<br/>…"
-            cls = "root" if d == 0 else ("near" if d == 1 else "other")
+            cls = {0: "root", 1: "dist1", 2: "dist2", 3: "dist3"}.get(d, "other")
             out.append(f'    {sid}["{label}"]:::{cls}')
         out.append("  end")
         out.append("")
