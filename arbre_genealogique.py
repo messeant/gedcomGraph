@@ -1,4 +1,4 @@
-"""Arbres des descendants ou des ascendants d'une personne, en deux pages HTML."""
+"""Arbre des descendants, des ascendants ou des deux, en deux pages HTML : horizontale et verticale."""
 import argparse
 import textwrap
 from html import escape
@@ -104,6 +104,12 @@ def with_union_lines(node: dict, union: str | None = None) -> dict:
     return {**node, "lines": lines, "children": parents}
 
 
+def without_person(node: dict) -> dict:
+    """Racine des ascendants vidée de sa personne, déjà écrite par l'arbre des descendants ; garde « … »."""
+    lines = node["lines"][:node["people"][0][0]]
+    return {**node, "lines": lines, "people": [], "w": 0, "h": len(lines) * 13 + 6 if lines else 0}
+
+
 PALETTE = {
     "prenoms": ("#111827", "400"),
     "nom": ("#111827", "700"),
@@ -135,22 +141,23 @@ def draw_texts(node: dict, x: float, first_y: float, line_h: float, font_size: f
     return "".join(out)
 
 
-def tree_page(root_node: dict, title: str, shapes: list, width: float, height: float, detail: str) -> str:
+def tree_page(up: dict | None, down: dict | None, kind: str, shapes: list, width: float, height: float) -> str:
     def count(node):
-        return len(node["people"]) + sum(count(k) for k in node["children"])
+        return len(node["people"]) + sum(count(k) for k in node["children"]) if node else 0
 
-    name = root_node["people"][0][2]
-    info = f"<strong>{escape(name)}</strong> — {count(root_node)} individus, {detail}"
-    return build_page(f"{title} — {name}", "".join(shapes), width, height, info)
-
-
-def page_labels(ascending: bool) -> tuple:
-    """(début du titre, précision affichée après le nombre d'individus)."""
-    return ("Arbre d'ascendants", "personne de départ comprise") if ascending else ("Arbre de descendants", "conjoints compris")
+    if up and down:
+        title, detail = "Arbre d'ascendants et de descendants", "conjoints des descendants compris"
+    elif up:
+        title, detail = "Arbre d'ascendants", "personne de départ comprise"
+    else:
+        title, detail = "Arbre de descendants", "conjoints compris"
+    name = (down or up)["people"][0][2]
+    info = f"<strong>{escape(name)}</strong> — {count(up) + count(down)} individus, {detail}"
+    return build_page(f"{title} {kind} — {name}", "".join(shapes), width, height, info)
 
 
 # ---------------------------------------------------------------------------
-# Rendu 1 : Arbre classique (déployé en largeur, de haut en bas)
+# Rendu 1 : Arbre horizontal (déployé en largeur, de haut en bas)
 # ---------------------------------------------------------------------------
 def text_width(txt: str, role: str, font_size: float = 9.5) -> float:
     """Largeur approximative (en px) d'un texte, légèrement surestimée."""
@@ -216,129 +223,153 @@ def layout_tree(node: dict, gap_x: int = 6, gap_y: int = 32):
     return zones
 
 
-def render_svg(root_node: dict, gap_x: int = 6, gap_y: int = 32, ascending: bool = False) -> str:
-    """Arbre déployé en largeur ; ascending place la personne de départ en bas et ses ascendants au-dessus."""
-    zones = layout_tree(root_node, gap_x, gap_y)
-    min_x = min(z[0] for z in zones)
-    max_x = max(z[1] for z in zones)
+def render_svg(up: dict | None, down: dict | None, gap_x: int = 6, gap_y: int = 32) -> str:
+    """Arbre déployé en largeur : ascendants (up) au-dessus de la personne de départ, descendants (down) au-dessous.
+
+    Avec les deux, la personne est écrite par down et up doit être passé par without_person.
+    """
+    up_zones = layout_tree(up, gap_x, gap_y) if up else []
+    down_zones = layout_tree(down, gap_x, gap_y) if down else []
+    min_x = min(z[0] for z in up_zones + down_zones)
+    max_x = max(z[1] for z in up_zones + down_zones)
     width = max_x - min_x + 28
-    height = max(z[3] for z in zones) + 34
+    up_h = max((z[3] for z in up_zones), default=0)
+    down_h = max((z[3] for z in down_zones), default=0)
+    base = up_h + 20 if up else 14  # bas des ascendants, haut des descendants
+    height = base + down_h + (20 if down else 14)
+    main_root = down or up
     shapes = []
 
-    def flip(y):
-        return height - y if ascending else y
+    def draw_half(root_node, ascending):
+        def flip(y):
+            return base - y if ascending else base + y
 
-    def draw(node, cx, y):
-        top = flip(y + node["h"]) if ascending else y
-        shapes.append(draw_texts(node, cx, top + 11, 13, 9.5, "middle", node is root_node))
-        bottom = y + node["h"]
-        kids = node["children"]
-        if not kids:
-            return
-        mid_y = bottom + gap_y / 2
-        shapes.append(f'<line x1="{cx}" y1="{flip(bottom)}" x2="{cx}" y2="{flip(mid_y)}" stroke="#64748b" stroke-width="1"/>')
+        def draw(node, cx, y):
+            top = flip(y + node["h"]) if ascending else flip(y)
+            shapes.append(draw_texts(node, cx, top + 11, 13, 9.5, "middle", node is main_root))
+            bottom = y + node["h"]
+            kids = node["children"]
+            if not kids:
+                return
+            mid_y = bottom + gap_y / 2
+            shapes.append(f'<line x1="{cx}" y1="{flip(bottom)}" x2="{cx}" y2="{flip(mid_y)}" stroke="#64748b" stroke-width="1"/>')
 
-        centers = []
-        for k in kids:
-            k_cx = cx + k["dx"]
-            centers.append(k_cx)
-            shapes.append(
-                f'<line x1="{k_cx}" y1="{flip(mid_y)}" x2="{k_cx}" y2="{flip(mid_y + gap_y/2)}" stroke="#64748b" stroke-width="1"/>'
-            )
-            draw(k, k_cx, mid_y + gap_y / 2)
-        if len(centers) > 1:
-            shapes.append(
-                f'<line x1="{centers[0]}" y1="{flip(mid_y)}" x2="{centers[-1]}" y2="{flip(mid_y)}" stroke="#64748b" stroke-width="1"/>'
-            )
-        label = union_label(node)
-        if label:  # au milieu, juste au-dessus du trait horizontal ; à droite du trait s'il n'y a qu'un parent
-            color, weight = PALETTE["union"]
-            x, anchor = (cx + 4, "start") if len(kids) == 1 else ((centers[0] + centers[-1]) / 2, "middle")
-            shapes.append(
-                f'<text x="{x}" y="{flip(mid_y) - 3}" text-anchor="{anchor}" font-size="9.5" '
-                f'font-family="system-ui, sans-serif" fill="{color}" font-weight="{weight}">{escape(label)}</text>'
-            )
+            centers = []
+            for k in kids:
+                k_cx = cx + k["dx"]
+                centers.append(k_cx)
+                shapes.append(
+                    f'<line x1="{k_cx}" y1="{flip(mid_y)}" x2="{k_cx}" y2="{flip(mid_y + gap_y/2)}" stroke="#64748b" stroke-width="1"/>'
+                )
+                draw(k, k_cx, mid_y + gap_y / 2)
+            if len(centers) > 1:
+                shapes.append(
+                    f'<line x1="{centers[0]}" y1="{flip(mid_y)}" x2="{centers[-1]}" y2="{flip(mid_y)}" stroke="#64748b" stroke-width="1"/>'
+                )
+            label = union_label(node)
+            if label:  # au milieu, juste au-dessus du trait horizontal ; à droite du trait s'il n'y a qu'un parent
+                color, weight = PALETTE["union"]
+                x, anchor = (cx + 4, "start") if len(kids) == 1 else ((centers[0] + centers[-1]) / 2, "middle")
+                shapes.append(
+                    f'<text x="{x}" y="{flip(mid_y) - 3}" text-anchor="{anchor}" font-size="9.5" '
+                    f'font-family="system-ui, sans-serif" fill="{color}" font-weight="{weight}">{escape(label)}</text>'
+                )
 
-    draw(root_node, 14 - min_x, 14)
-    title, detail = page_labels(ascending)
-    return tree_page(root_node, f"{title} compact", shapes, width, height, detail)
+        draw(root_node, 14 - min_x, 0)
+
+    if up:
+        draw_half(up, True)
+    if down:
+        draw_half(down, False)
+    return tree_page(up, down, "horizontal", shapes, width, height)
 
 
 # ---------------------------------------------------------------------------
 # Rendu 2 : Version verticale compacte (parent centré sur ses descendants)
 # ---------------------------------------------------------------------------
 def render_svg_vertical(
-    root_node: dict,
+    up: dict | None,
+    down: dict | None,
     col_gap: int = 24,
     gap_y: int = 6,
-    line_h: int = 10.5,
+    line_h: float = 10.5,
     font_size: float = 8.5,
-    ascending: bool = False,
 ) -> str:
-    """Affiche l'arbre de gauche à droite en hauteur très compacte, chaque case centrée sur les suivantes."""
-    shapes = []
-    if ascending:
-        root_node = with_union_lines(root_node)
+    """Arbre en hauteur très compact, de gauche à droite, chaque case centrée sur les suivantes.
 
-    def calc_box_h(node):
-        return len(node["lines"]) * line_h + 4
+    Avec les deux sens, les ascendants (up, passé par without_person) sont en miroir, à gauche de la personne.
+    """
+    shapes = []
+    main_root = down or up
+    if up:
+        up = with_union_lines(up)
+        main_root = down or up
 
     def layout_v(node):
-        node["vh"] = calc_box_h(node)
-        if not node["children"]:
-            node["sub_h"] = node["vh"]
-            return
-        for ch in node["children"]:
-            layout_v(ch)
-        total_kids_h = sum(ch["sub_h"] for ch in node["children"]) + gap_y * (len(node["children"]) - 1)
-        node["sub_h"] = max(node["vh"], total_kids_h)
-
-    layout_v(root_node)
-
-    max_x = 0
-
-    def draw_v(node, x, y_top):
-        nonlocal max_x
-        box_y = y_top + (node["sub_h"] - node["vh"]) / 2
-        anchor_y = box_y + node["vh"] / 2
-
-        shapes.append(draw_texts(node, x, box_y + line_h - 1, line_h, font_size, "start", node is root_node))
-
-        right_x = x + node["w"]
-        max_x = max(max_x, right_x)
+        """Calcule les hauteurs ; retourne la largeur de la branche."""
+        node["vh"] = len(node["lines"]) * line_h + 4
+        node["sub_h"] = node["vh"]
         kids = node["children"]
         if not kids:
+            return node["w"]
+        kids_w = max([layout_v(k) for k in kids])
+        node["sub_h"] = max(node["vh"], sum(k["sub_h"] for k in kids) + gap_y * (len(kids) - 1))
+        return node["w"] + col_gap + kids_w
+
+    def draw_half(root_node, origin, y_start, mirror):
+        """Dessine une branche à partir de l'abscisse origin, vers la droite, ou vers la gauche en miroir."""
+        def px(x):
+            return origin - x if mirror else origin + x
+
+        def line(x1, y1, x2, y2):
+            shapes.append(f'<line x1="{px(x1)}" y1="{y1}" x2="{px(x2)}" y2="{y2}" stroke="#94a3b8" stroke-width="1"/>')
+
+        def draw_v(node, x, y_top):
+            box_y = y_top + (node["sub_h"] - node["vh"]) / 2
+            anchor_y = box_y + node["vh"] / 2
+            text_anchor = "end" if mirror else "start"
+            shapes.append(
+                draw_texts(node, px(x), box_y + line_h - 1, line_h, font_size, text_anchor, node is main_root)
+            )
+            kids = node["children"]
+            if not kids:
+                return anchor_y
+
+            right_x = x + node["w"]
+            next_x = right_x + col_gap
+            mid_x = right_x + col_gap / 2
+            line(right_x + 2, anchor_y, mid_x, anchor_y)
+
+            total_kids_h = sum(k["sub_h"] for k in kids) + gap_y * (len(kids) - 1)
+            cur_y = y_top + (node["sub_h"] - total_kids_h) / 2
+            child_anchors = []
+            for k in kids:
+                c_anchor_y = draw_v(k, next_x, cur_y)
+                child_anchors.append(c_anchor_y)
+                line(mid_x, c_anchor_y, next_x - 3, c_anchor_y)
+                cur_y += k["sub_h"] + gap_y
+            if len(child_anchors) > 1:
+                line(mid_x, child_anchors[0], mid_x, child_anchors[-1])
             return anchor_y
 
-        next_x = right_x + col_gap
-        mid_x = right_x + col_gap / 2
+        draw_v(root_node, 0, y_start)
 
-        shapes.append(
-            f'<line x1="{right_x + 2}" y1="{anchor_y}" x2="{mid_x}" y2="{anchor_y}" stroke="#94a3b8" stroke-width="1"/>'
-        )
-
-        total_kids_h = sum(k["sub_h"] for k in kids) + gap_y * (len(kids) - 1)
-        cur_y = y_top + (node["sub_h"] - total_kids_h) / 2
-        child_anchors = []
-        for k in kids:
-            c_anchor_y = draw_v(k, next_x, cur_y)
-            child_anchors.append(c_anchor_y)
-            shapes.append(
-                f'<line x1="{mid_x}" y1="{c_anchor_y}" x2="{next_x - 3}" y2="{c_anchor_y}" stroke="#94a3b8" stroke-width="1"/>'
-            )
-            cur_y += k["sub_h"] + gap_y
-
-        if len(child_anchors) > 1:
-            shapes.append(
-                f'<line x1="{mid_x}" y1="{child_anchors[0]}" x2="{mid_x}" y2="{child_anchors[-1]}" stroke="#94a3b8" stroke-width="1"/>'
-            )
-        return anchor_y
-
-    draw_v(root_node, 14, 12)
-    width = max_x + 20
-    height = root_node["sub_h"] + 24
-    title, detail = page_labels(ascending)
-    return tree_page(root_node, f"{title} vertical compact", shapes, width, height, detail)
+    if up and down:
+        up_w, down_w = layout_v(up), layout_v(down)
+        # Les ascendants partent du milieu des lignes de la personne, sans compter celles de ses conjoints
+        person_y = (down["sub_h"] - down["vh"]) / 2 + 2 + down["people"][0][1] * line_h / 2
+        up_y = person_y - up["sub_h"] / 2
+        shift = 12 - min(0, up_y)
+        origin = 14 + up_w + 4
+        draw_half(up, origin - 4, up_y + shift, True)
+        draw_half(down, origin, shift, False)
+        width = origin + down_w + 20
+        height = max(down["sub_h"], up_y + up["sub_h"]) + shift + 12
+    else:
+        width = 14 + layout_v(main_root) + 20
+        height = main_root["sub_h"] + 24
+        draw_half(main_root, 14, 12, False)
+    return tree_page(up, down, "vertical", shapes, width, height)
 
 
 def generations_valides(text: str) -> int | str:
@@ -354,10 +385,10 @@ def generations_valides(text: str) -> int | str:
 def sens_valide(text: str) -> str:
     """Accepte le numéro du choix ou le début du mot."""
     answer = text.strip().lower()
-    for number, sens in (("1", "descendants"), ("2", "ascendants")):
+    for number, sens in (("1", "descendants"), ("2", "ascendants"), ("3", "deux")):
         if answer == number or (answer and sens.startswith(answer)):
             return sens
-    raise argparse.ArgumentTypeError("Répondez 1 (descendants) ou 2 (ascendants).")
+    raise argparse.ArgumentTypeError("Répondez 1 (descendants), 2 (ascendants) ou 3 (les deux).")
 
 
 if __name__ == "__main__":
@@ -368,7 +399,7 @@ if __name__ == "__main__":
     MAX_CHARS = 16  # longueur maximale d'une ligne de nom
 
     parser = argument_parser(
-        "Arbres des descendants ou des ascendants d'une personne (HTML). Les choix absents sont demandés à l'écran.",
+        "Arbre des descendants, des ascendants ou des deux (HTML). Les choix absents sont demandés à l'écran.",
         GED_PATH, ROOT_ID, demander=True,
     )
     group = parser.add_mutually_exclusive_group()
@@ -378,6 +409,9 @@ if __name__ == "__main__":
     group.add_argument(
         "--ascendants", dest="sens", action="store_const", const="ascendants", help="parents, grands-parents…"
     )
+    group.add_argument(
+        "--deux", dest="sens", action="store_const", const="deux", help="ascendants et descendants dans le même arbre"
+    )
     parser.add_argument(
         "--distance", type=generations_valides,
         help="nombre de générations : 1 = enfants (ou parents), 2 = petits-enfants (ou grands-parents)…, "
@@ -385,25 +419,23 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
-    sens = args.sens or ask("Arbre à créer : 1 = descendants, 2 = ascendants", "1", sens_valide)
+    sens = args.sens or ask("Arbre à créer : 1 = descendants, 2 = ascendants, 3 = les deux", "1", sens_valide)
     ind, fam, root_id = load_from_args(args)
     distance = args.distance
     if distance is None:
         distance = ask("Nombre de générations, ou « toutes »", str(MAX_DIST), generations_valides)
 
-    ascending = sens == "ascendants"
-    build = build_ancestor_node if ascending else build_node
-    root = build(root_id, ind, fam, set(), max_chars=MAX_CHARS, max_dist=None if distance == "toutes" else distance)
+    options = {"max_chars": MAX_CHARS, "max_dist": None if distance == "toutes" else distance}
+    down = build_node(root_id, ind, fam, set(), **options) if sens != "ascendants" else None
+    up = build_ancestor_node(root_id, ind, fam, set(), **options) if sens != "descendants" else None
+    if up and down:
+        up = without_person(up)
 
-    # Version classique (en largeur)
-    out_wide = SORTIES / f"arbre_{sens}_compact.html"
-    out_wide.write_text(render_svg(root, gap_x=6, gap_y=32, ascending=ascending), encoding="utf-8")
-
-    # Version verticale compacte (de gauche à droite)
-    out_vertical = SORTIES / f"arbre_{sens}_vertical.html"
+    out_wide = SORTIES / "arbre_horizontal.html"
+    out_wide.write_text(render_svg(up, down, gap_x=6, gap_y=32), encoding="utf-8")
+    out_vertical = SORTIES / "arbre_vertical.html"
     out_vertical.write_text(
-        render_svg_vertical(root, col_gap=22, gap_y=6, line_h=10.5, font_size=8.5, ascending=ascending),
-        encoding="utf-8",
+        render_svg_vertical(up, down, col_gap=22, gap_y=6, line_h=10.5, font_size=8.5), encoding="utf-8"
     )
 
-    print(f"Arbres générés ({sens}, générations : {distance}) :\n  {out_wide}\n  {out_vertical}")
+    print(f"Arbres générés ({'ascendants et descendants' if sens == 'deux' else sens}, générations : {distance}) :\n  {out_wide}\n  {out_vertical}")
