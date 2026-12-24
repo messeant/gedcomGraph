@@ -76,6 +76,18 @@ def fmt_date(raw: str) -> str:
     return s
 
 
+def birth_key(ind: dict) -> tuple:
+    """Clé de tri par date de naissance (format de fmt_date) ; les dates inconnues passent en dernier."""
+    birt = ind.get("BIRT", "")
+    m = re.search(r"(?:(?:(\d{2})/)?(\d{2})/)?(\d{3,4})", birt)
+    if not m:
+        return (1, 0, 0, 0)
+    day, month, year = (int(v or 0) for v in m.groups())
+    if not month:  # « avant 1820 » passe avant toutes les dates de 1820, « après 1820 » après
+        month = {"<": -1, ">": 13}.get(birt[0], 0)
+    return (0, year, month, day)
+
+
 def parse_gedcom_name(raw_name: str):
     """Retourne (prenoms, nom_majuscule) à partir d'une balise NAME GEDCOM."""
     s = (raw_name or "").strip()

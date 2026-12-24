@@ -1,7 +1,7 @@
 from collections import deque
 from html import escape
 
-from gedcom import SORTIES, argument_parser, collect_subgraph, load_from_args, person_lines
+from gedcom import SORTIES, argument_parser, birth_key, collect_subgraph, load_from_args, person_lines
 from page_html import HOVER_SCRIPT, HOVER_STYLE, build_page
 
 
@@ -125,6 +125,11 @@ def render_family_tree_html(
             if cid not in child_to_fam:
                 child_to_fam[cid] = fid
 
+    def sibling_key(u, fid):
+        """Rang d'une case dans la fratrie fid : date de naissance, puis ordre du fichier."""
+        kids = active_fams[fid]["children"]
+        return min((birth_key(individuals[p]), kids.index(p)) for p in u["members"] if child_to_fam.get(p) == fid)
+
     couple_fams = []
     for fid, fam in active_fams.items():
         ps = fam["parents"]
@@ -237,6 +242,12 @@ def render_family_tree_html(
             g_units = [u for u in comp if u["gen"] == g]
             # Ordre initial déterministe par distance et nom
             g_units.sort(key=lambda u: (min(distances[p] for p in u["members"]), individuals[u["members"][0]]["name"]))
+            # Frères et sœurs sans parents affichés : triés par naissance entre les places qu'ils occupent
+            for fid, fam in active_fams.items():
+                if not fam["parents"]:
+                    slots = [i for i, u in enumerate(g_units) if any(child_to_fam.get(p) == fid for p in u["members"])]
+                    for i, u in zip(slots, sorted((g_units[i] for i in slots), key=lambda u: sibling_key(u, fid))):
+                        g_units[i] = u
             start_x = cur_comp_left + (comp_w - gen_widths[g]) / 2
             cur = start_x
             for u in g_units:
@@ -264,13 +275,14 @@ def render_family_tree_html(
                 elif len(ps_u) == 1:
                     fam_centers[fid] = ps_u[0]["x"]
 
-            # Regroupe les enfants par famille d'origine (sans mélanger deux familles)
+            # Regroupe les enfants par famille d'origine (sans mélanger deux familles), de l'aîné au plus jeune
             ordered_c = []
             used_c = set()
             for fid, center_x in sorted(fam_centers.items(), key=lambda kv: kv[1]):
                 kids = [u for u in c_units if id(u) not in used_c and any(child_to_fam.get(p) == fid for p in u["members"])]
                 if not kids:
                     continue
+                kids.sort(key=lambda u: sibling_key(u, fid))
                 total_w = sum(unit_width(u) for u in kids) + box_gap_x * (len(kids) - 1)
                 cur = center_x - total_w / 2
                 for u in kids:
