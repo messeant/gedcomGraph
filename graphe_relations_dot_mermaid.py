@@ -1,3 +1,4 @@
+import argparse
 import re
 import shutil
 import subprocess
@@ -15,6 +16,15 @@ SVG_SCALE = 1.5  # agrandissement dans la page web (les textes du .dot font 7,5 
 PAGE_SIZES = {"a4": (595.28, 841.89), "a3": (841.89, 1190.55)}  # largeur et hauteur en points
 PAGE_MARGIN = 28  # points, environ 1 cm
 RANKDIR = {"haut-bas": "TB", "gauche-droite": "LR"}
+RELATIONS = {"1": "deux", "2": "ascendante", "3": "descendante"}  # réponses à la question posée à l'écran
+RELATION_LABELS = {  # (relation, avec la fratrie) : texte affiché dans la page web
+    ("deux", True): "Toute la parenté",
+    ("deux", False): "Ascendants et descendants, sans la fratrie",
+    ("ascendante", True): "Ascendants, avec oncles, tantes et cousins",
+    ("ascendante", False): "Ascendants, sans la fratrie",
+    ("descendante", True): "Descendants, avec frères, sœurs et neveux",
+    ("descendante", False): "Descendants, sans la fratrie",
+}
 SEX_COLORS = {"M": "#60a5fa", "F": "#f472b6"}  # bordure des fiches ; gris si le sexe est inconnu
 
 # Fond des fiches selon la distance à la personne de départ ; blanc au-delà
@@ -40,14 +50,34 @@ def esc_mermaid(text: str) -> str:
     return text.replace('"', "'").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def cut_people(individuals: dict, families: dict, distances: dict) -> set:
-    """Personnes affichées dont un parent, conjoint, enfant, frère ou sœur connu n'est pas affiché."""
+def relation_valide(text: str) -> str:
+    """Accepte le numéro ou le nom d'une relation, même abrégé (« asc », « desc »)."""
+    answer = text.strip().lower()
+    for number, name in RELATIONS.items():
+        if answer and (answer == number or name.startswith(answer)):
+            return name
+    raise argparse.ArgumentTypeError(f"« {text} » : répondez 1, 2 ou 3")
+
+
+def oui_non(text: str) -> str:
+    answer = text.strip().lower()
+    for name in ("oui", "non"):
+        if answer and name.startswith(answer):
+            return name
+    raise argparse.ArgumentTypeError(f"« {text} » : répondez oui ou non")
+
+
+def cut_people(individuals: dict, families: dict, distances: dict, further: dict) -> set:
+    """Personnes affichées dont un proche n'apparaîtrait qu'avec un lien de plus.
+
+    further : distances obtenues avec une distance maximale augmentée de 1.
+    """
     cut = set()
     for pid in distances:
         for fid in individuals[pid]["famc"] + individuals[pid]["fams"]:
             fam = families.get(fid, {})
             members = fam.get("HUSB", []) + fam.get("WIFE", []) + fam.get("CHIL", [])
-            if any(m in individuals and m not in distances for m in members):
+            if any(m in further and m not in distances for m in members):
                 cut.add(pid)
     return cut
 
@@ -168,6 +198,11 @@ def render_dot(
         link_color = fam_palette[idx % len(fam_palette)]
 
         out += couple_cluster(fid, fam)
+        if not ps:  # frères et sœurs dont les parents ne sont pas affichés
+            out.append(
+                f'  {ufid} [label="fratrie", fillcolor="{UNION_FILL}", fontcolor="{UNION_TEXT}", '
+                f'color="{UNION_BORDER}", fontsize=6.2, margin="0.03,0.01", height=0.16, width=0.28];'
+            )
 
         for p in ps:
             out.append(
@@ -222,6 +257,8 @@ def render_mermaid(
         ufid = f"U_{safe_id(fid)}"
         marr = fam["MARR"]
         ulabel = f"&amp;{esc_mermaid(marr)}" if marr else "&amp;"
+        if not fam["parents"]:  # frères et sœurs dont les parents ne sont pas affichés
+            ulabel = "fratrie"
         out.append(f'  {ufid}(["{ulabel}"]):::union')
         for p in fam["parents"]:
             out.append(f"  {safe_id(p)} --- {ufid}")
@@ -293,7 +330,10 @@ def render_graphviz(dot_path: Path, targets: list, options: tuple = ()) -> tuple
     return created, problems
 
 
-def render_svg_page(svg: str, root_id: str, individuals: dict, distances: dict, active_fams: dict, max_dist: int) -> str:
+def render_svg_page(
+    svg: str, root_id: str, individuals: dict, distances: dict, active_fams: dict, max_dist: int,
+    kind: str,
+) -> str:
     """Intègre le SVG de Graphviz dans une page web, avec recherche et surbrillance des liens."""
     people = {safe_id(pid): pid for pid in distances}
     unions = {f"U_{safe_id(fid)}": fid for fid in active_fams}
@@ -326,7 +366,7 @@ def render_svg_page(svg: str, root_id: str, individuals: dict, distances: dict, 
 
     name = individuals[root_id]["name"]
     info = (
-        f"<strong>{escape(name)}</strong> — Dist. max : {max_dist} | Individus : {len(distances)} | "
+        f"<strong>{escape(name)}</strong> — {kind} | Dist. max : {max_dist} | Individus : {len(distances)} | "
         "Bordure bleue : homme, rose : femme | … : famille non affichée | "
         "<em>Survolez une fiche ou une union pour isoler ses liens</em>"
     )
@@ -345,8 +385,18 @@ if __name__ == "__main__":
 
     parser = argument_parser(
         "Graphe des relations d'une personne (DOT, Mermaid, SVG, page web et PDF). "
-        "La personne et la distance sont demandées à l'écran si elles sont absentes.",
+        "La personne, la relation, la fratrie et la distance sont demandées à l'écran si elles sont absentes.",
         GED_PATH, ROOT_ID, MAX_DIST, demander=True,
+    )
+    parser.add_argument(
+        "--relation", choices=list(RELATIONS.values()),
+        help="ascendante : parents, grands-parents… ; descendante : enfants, petits-enfants… et leurs conjoints ; "
+        "deux : les deux à la fois (par défaut : deux)",
+    )
+    parser.add_argument(
+        "--fratrie", choices=["oui", "non"],
+        help="ajouter les frères et sœurs avec leur descendance : oncles, tantes et cousins en ascendante, "
+        "neveux et nièces en descendante, toute la parenté avec deux (par défaut : oui)",
     )
     parser.add_argument(
         "--orientation", choices=list(RANKDIR), default="haut-bas",
@@ -358,11 +408,14 @@ if __name__ == "__main__":
     parser.add_argument("--sans-pdf", action="store_true", help="ne pas créer le PDF")
     args = parser.parse_args()
     ind, fam, root_id = load_from_args(args)
+    relation = args.relation or ask("Relations : 1 = les deux, 2 = ascendante, 3 = descendante", "1", relation_valide)
+    fratrie = (args.fratrie or ask("Avec la fratrie (oncles, cousins, neveux…), oui ou non", "oui", oui_non)) == "oui"
     distance = args.distance
     if distance is None:
         distance = ask("Distance maximale, en nombre de liens", str(args.distance_defaut), distance_valide)
-    graph = collect_subgraph(root_id, ind, fam, max_dist=distance)
-    view = {"cut": cut_people(ind, fam, graph[0]), "rankdir": RANKDIR[args.orientation]}
+    graph = collect_subgraph(root_id, ind, fam, distance, relation, fratrie)
+    further = collect_subgraph(root_id, ind, fam, distance + 1, relation, fratrie)[0]
+    view = {"cut": cut_people(ind, fam, graph[0], further), "rankdir": RANKDIR[args.orientation]}
 
     out_dot = SORTIES / "arbre_relations.dot"
     out_mmd = SORTIES / "arbre_relations.mmd"
@@ -379,7 +432,7 @@ if __name__ == "__main__":
     created, problems = render_graphviz(out_dot, [out_svg] if args.sans_pdf or paged_pdf else [out_svg, out_pdf])
     if out_svg in created:
         svg = out_svg.read_text(encoding="utf-8")
-        page = render_svg_page(svg, root_id, ind, graph[0], graph[2], distance)
+        page = render_svg_page(svg, root_id, ind, graph[0], graph[2], distance, RELATION_LABELS[relation, fratrie])
         out_html.write_text(page, encoding="utf-8")
         created.append(out_html)
         if paged_pdf:

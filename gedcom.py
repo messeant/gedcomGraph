@@ -175,45 +175,57 @@ def parse_gedcom(path: str):
     return individuals, families
 
 
-def collect_subgraph(root_id: str, individuals: dict, families: dict, max_dist: int = 2):
-    """Collecte les individus et familles atteignables jusqu'à max_dist via BFS."""
-    def neighbors(pid):
-        p = individuals.get(pid, {})
-        adj = []
-        for fid in p.get("famc", []):
-            fam = families.get(fid, {})
-            for par in fam.get("HUSB", []) + fam.get("WIFE", []):
-                if par != pid:
-                    adj.append((par, -1, fid))
-            for sib in fam.get("CHIL", []):
-                if sib != pid:
-                    adj.append((sib, 0, fid))
-        for fid in p.get("fams", []):
-            fam = families.get(fid, {})
-            for sp in fam.get("HUSB", []) + fam.get("WIFE", []):
-                if sp != pid:
-                    adj.append((sp, 0, fid))
-            for ch in fam.get("CHIL", []):
-                if ch != pid:
-                    adj.append((ch, 1, fid))
-        return adj
+def collect_subgraph(
+    root_id: str, individuals: dict, families: dict, max_dist: int = 2, relation: str = "deux", fratrie: bool = True,
+):
+    """Collecte les individus et familles atteignables jusqu'à max_dist via BFS.
 
+    relation : "ascendante" (parents, grands-parents…), "descendante" (enfants, petits-enfants… et leurs
+    conjoints) ou "deux".
+    fratrie : ajoute les frères et sœurs avec leurs conjoints et descendants. En ascendante, ceux de la personne
+    et de ses ancêtres (oncles, cousins…) ; en descendante, ceux de la personne (neveux, petits-neveux…) ;
+    avec "deux", toute la parenté est parcourue sans restriction.
+    """
+    def neighbors(pid, way):
+        """Voisins (individu, écart de génération, sens du parcours à partir de lui).
+
+        Sens : "tout", "racine", "haut" (ancêtre), "bas" (descendant) ou "fin" (conjoint, non suivi).
+        """
+        everything = way == "tout"
+        up = everything or way == "haut" or (way == "racine" and relation != "descendante")
+        down = everything or way == "bas" or (way == "racine" and relation != "ascendante")
+        siblings = everything or (fratrie and way in ("racine", "haut"))
+        adj = []
+        for fid in individuals[pid]["famc"]:
+            fam = families.get(fid, {})
+            if up:
+                adj += [(p, -1, "tout" if everything else "haut") for p in fam.get("HUSB", []) + fam.get("WIFE", [])]
+            if siblings:
+                adj += [(p, 0, "tout" if everything else "bas") for p in fam.get("CHIL", [])]
+        for fid in individuals[pid]["fams"] if down else []:
+            fam = families.get(fid, {})
+            adj += [(p, 0, "tout" if everything else "fin") for p in fam.get("HUSB", []) + fam.get("WIFE", [])]
+            adj += [(p, 1, "tout" if everything else "bas") for p in fam.get("CHIL", [])]
+        return [link for link in adj if link[0] != pid and link[0] in individuals]
+
+    start = "tout" if relation == "deux" and fratrie else "racine"
     distances = {root_id: 0}
     generations = {root_id: 0}
-    queue = deque([root_id])
+    # Une personne peut être atteinte dans plusieurs sens (mariage entre parents) : chacun est suivi une fois
+    seen = {(root_id, start)}
+    queue = deque([(root_id, start, 0)])
 
     while queue:
-        cur = queue.popleft()
-        d = distances[cur]
+        cur, way, d = queue.popleft()
         if d >= max_dist:
             continue
-        for nxt, delta_g, _ in neighbors(cur):
-            if nxt not in individuals:
-                continue
+        for nxt, delta_g, nxt_way in neighbors(cur, way):
             if nxt not in distances:
                 distances[nxt] = d + 1
                 generations[nxt] = generations[cur] + delta_g
-                queue.append(nxt)
+            if (nxt, nxt_way) not in seen:
+                seen.add((nxt, nxt_way))
+                queue.append((nxt, nxt_way, d + 1))
 
     active_fams = {}
     for fid, fam in families.items():
