@@ -33,7 +33,7 @@ UNION_FILL, UNION_BORDER, UNION_TEXT = "#fecaca", "#f87171", "#7f1d1d"  # rouge 
 
 
 def safe_id(xref: str) -> str:
-    """Transforme un identifiant GEDCOM @I1@ en identifiant DOT/Mermaid sûr."""
+    """Transforme un identifiant GEDCOM @I1@ en identifiant DOT sûr."""
     return re.sub(r"[^A-Za-z0-9_]", "_", xref).strip("_") or "node"
 
 
@@ -44,10 +44,6 @@ def gen_id(g: int) -> str:
 
 def esc_dot(text: str) -> str:
     return text.replace("\\", "\\\\").replace('"', '\\"')
-
-
-def esc_mermaid(text: str) -> str:
-    return text.replace('"', "'").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def relation_valide(text: str) -> str:
@@ -218,57 +214,6 @@ def render_dot(
     return "\n".join(out)
 
 
-def render_mermaid(
-    root_id: str, individuals: dict, distances: dict, generations: dict, active_fams: dict,
-    cut: set = frozenset(), rankdir: str = "TB",
-) -> str:
-    """Génère un diagramme Mermaid (flowchart) avec pastilles d'union et classes de style."""
-    gen_layers = {}
-    for pid, g in generations.items():
-        gen_layers.setdefault(g, []).append(pid)
-
-    out = [
-        "flowchart LR" if rankdir == "LR" else "flowchart TD",
-        f"  classDef root fill:{DIST_COLORS[0]},stroke:#475569,color:#0f172a,stroke-width:2px;",
-        f"  classDef dist1 fill:{DIST_COLORS[1]},stroke:#475569,color:#0f172a,stroke-width:1px;",
-        f"  classDef dist2 fill:{DIST_COLORS[2]},stroke:#475569,color:#0f172a,stroke-width:1px;",
-        f"  classDef dist3 fill:{DIST_COLORS[3]},stroke:#475569,color:#0f172a,stroke-width:1px;",
-        "  classDef other fill:#ffffff,stroke:#475569,color:#0f172a,stroke-width:1px;",
-        f"  classDef union fill:{UNION_FILL},stroke:{UNION_BORDER},color:{UNION_TEXT},stroke-width:1px;",
-        "",
-    ]
-
-    for g in sorted(gen_layers.keys()):
-        g_name = f"G{g:+d}".replace("+", "p").replace("-", "m")
-        out.append(f'  subgraph {g_name}["Génération {g:+d}"]')
-        out.append("    direction TB" if rankdir == "LR" else "    direction LR")
-        for pid in sorted(gen_layers[g], key=lambda x: (distances[x], individuals[x]["name"])):
-            sid = safe_id(pid)
-            d = distances[pid]
-            label = "<br/>".join(esc_mermaid(line) for line, _ in person_lines(individuals[pid]))
-            if pid in cut:
-                label += "<br/>…"
-            cls = {0: "root", 1: "dist1", 2: "dist2", 3: "dist3"}.get(d, "other")
-            out.append(f'    {sid}["{label}"]:::{cls}')
-        out.append("  end")
-        out.append("")
-
-    for fid, fam in active_fams.items():
-        ufid = f"U_{safe_id(fid)}"
-        marr = fam["MARR"]
-        ulabel = f"&amp;{esc_mermaid(marr)}" if marr else "&amp;"
-        if not fam["parents"]:  # frères et sœurs dont les parents ne sont pas affichés
-            ulabel = "fratrie"
-        out.append(f'  {ufid}(["{ulabel}"]):::union')
-        for p in fam["parents"]:
-            out.append(f"  {safe_id(p)} --- {ufid}")
-        for c in fam["children"]:
-            out.append(f"  {ufid} --> {safe_id(c)}")
-        out.append("")
-
-    return "\n".join(out)
-
-
 def find_dot():
     """Graphviz du projet en priorité, sinon celui installé sur l'ordinateur."""
     local = sorted(PROJET.glob("Graphviz-*/bin/dot.exe"))
@@ -384,7 +329,7 @@ if __name__ == "__main__":
     MAX_DIST = 3
 
     parser = argument_parser(
-        "Graphe des relations d'une personne (DOT, Mermaid, SVG, page web et PDF). "
+        "Graphe des relations d'une personne (DOT, SVG, page web et PDF). "
         "La personne, la relation, la fratrie et la distance sont demandées à l'écran si elles sont absentes.",
         GED_PATH, ROOT_ID, MAX_DIST, demander=True,
     )
@@ -418,13 +363,11 @@ if __name__ == "__main__":
     view = {"cut": cut_people(ind, fam, graph[0], further), "rankdir": RANKDIR[args.orientation]}
 
     out_dot = SORTIES / "arbre_relations.dot"
-    out_mmd = SORTIES / "arbre_relations.mmd"
     out_pdf = SORTIES / "arbre_relations.pdf"
     out_svg = SORTIES / "arbre_relations.svg"
     out_html = SORTIES / "arbre_relations_graphviz.html"
     out_dot.write_text(render_dot(root_id, ind, *graph, **view), encoding="utf-8")
-    out_mmd.write_text(render_mermaid(root_id, ind, *graph, **view), encoding="utf-8")
-    print(f"Fichiers générés :\n  {out_dot}\n  {out_mmd}")
+    print(f"Fichiers générés :\n  {out_dot}")
 
     print("Calcul du graphe par Graphviz…", flush=True)
     # Un PDF à la taille d'une page demande un second calcul, pour ne pas réduire le SVG

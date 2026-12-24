@@ -5,7 +5,7 @@ Scripts Python qui dessinent des arbres généalogiques et des graphes de parent
 ## Installation
 
 - **Python 3.10 ou plus récent**, sans autre bibliothèque à installer.
-- **Graphviz**, seulement pour `graphe_relations_dot_mermaid.py`. Le script utilise en priorité un dossier `Graphviz-*` placé dans le projet (il doit contenir `bin/dot.exe`), sinon le `dot` installé sur l'ordinateur.
+- **Graphviz**, seulement pour `graphe_relations_graphviz.py`. Le script utilise en priorité un dossier `Graphviz-*` placé dans le projet (il doit contenir `bin/dot.exe`), sinon le `dot` installé sur l'ordinateur.
 - Placez votre fichier GEDCOM dans le dossier du projet sous le nom `arbre.ged`, ou indiquez-le avec `--fichier`.
 
 ## Les trois scripts
@@ -13,7 +13,7 @@ Scripts Python qui dessinent des arbres généalogiques et des graphes de parent
 | Script | Ce qu'il dessine | Fichiers créés dans `sorties/` |
 |---|---|---|
 | `arbre_genealogique.py` | arbre des descendants, des ascendants ou des deux | `arbre_horizontal.html`, `arbre_vertical.html` |
-| `graphe_relations_dot_mermaid.py` | graphe de la parenté, dessiné par Graphviz | `arbre_relations.dot`, `.mmd`, `.svg`, `.pdf` et `arbre_relations_graphviz.html` |
+| `graphe_relations_graphviz.py` | graphe de la parenté, dessiné par Graphviz | `arbre_relations.dot`, `.svg`, `.pdf` et `arbre_relations_graphviz.html` |
 | `graphe_relations_html.py` | graphe de la parenté par génération, sans Graphviz | `arbre_relations_generations.html` |
 
 Chaque lancement remplace les fichiers précédents du même nom.
@@ -24,14 +24,14 @@ Les deux premiers scripts posent leurs questions à l'écran quand un choix manq
 
 ```
 python arbre_genealogique.py
-python graphe_relations_dot_mermaid.py
+python graphe_relations_graphviz.py
 ```
 
 Les choix peuvent aussi être donnés directement :
 
 ```
 python arbre_genealogique.py --personne "Jean Dupont" --deux --distance 3
-python graphe_relations_dot_mermaid.py --personne I12 --relation ascendante --fratrie oui --distance 4
+python graphe_relations_graphviz.py --personne I12 --relation ascendante --fratrie oui --distance 4
 python graphe_relations_html.py --personne I12 --distance 3
 ```
 
@@ -50,7 +50,7 @@ python graphe_relations_html.py --personne I12 --distance 3
 
 `--descendants`, `--ascendants` ou `--deux`. Avec `--deux`, les ascendants sont au-dessus de la personne (à gauche dans la version verticale) et les descendants au-dessous (à droite).
 
-### `graphe_relations_dot_mermaid.py`
+### `graphe_relations_graphviz.py`
 
 | Option | Valeurs |
 |---|---|

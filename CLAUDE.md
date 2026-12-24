@@ -12,7 +12,7 @@ Scripts Python qui dessinent des arbres et des graphes de parenté à partir d'u
 - `gedcom.py` : lecture du GEDCOM (`parse_gedcom`), dates (`fmt_date`), lignes d'une fiche (`person_lines`), parcours de la parenté (`collect_subgraph`), options et questions à l'écran (`argument_parser`, `ask`, `load_from_args`).
 - `page_html.py` : page HTML autonome autour d'un SVG (`build_page`), avec zoom, recherche, impression et survol.
 - `arbre_genealogique.py` : arbres horizontal et vertical, calculés sans Graphviz.
-- `graphe_relations_dot_mermaid.py` : DOT et Mermaid, puis SVG, PDF et page web par Graphviz.
+- `graphe_relations_graphviz.py` : DOT, puis SVG, PDF et page web par Graphviz.
 - `graphe_relations_html.py` : graphe par génération, calculé sans Graphviz.
 
 `collect_subgraph` sert aux deux graphes : ses valeurs par défaut (`relation="deux"`, `fratrie=True`) doivent garder le même résultat pour `graphe_relations_html.py`.
