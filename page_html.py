@@ -214,8 +214,16 @@ def build_page(
     background: str = "#fff",
     extra_style: str = "",
     extra_script: str = "",
+    layout_script: str = "",
 ) -> str:
-    """Assemble la page ; info_html, extra_style et extra_script sont insérés tels quels."""
+    """Assemble la page ; info_html, extra_style et les scripts sont insérés tels quels.
+
+    layout_script : script facultatif qui dessine l'arbre dans la page. Il définit la promesse "dessin" ; la
+    navigation et la recherche ne démarrent qu'une fois celle-ci tenue.
+    """
+    scripts = f"<script>{SCRIPT}</script>\n<script>{extra_script}</script>"
+    if layout_script:
+        scripts = f"<script>{layout_script}</script>\n<script>dessin.then(() => {{{SCRIPT}{extra_script}}});</script>"
     return f"""<!doctype html>
 <html lang="fr">
 <head>
@@ -239,7 +247,6 @@ def build_page(
 <svg id="arbre" viewBox="0 0 {width:.1f} {height:.1f}" data-largeur="{width:.1f}" data-hauteur="{height:.1f}" xmlns="http://www.w3.org/2000/svg">
 {svg_content}
 </svg>
-<script>{SCRIPT}</script>
-<script>{extra_script}</script>
+{scripts}
 </body>
 </html>"""

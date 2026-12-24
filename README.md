@@ -8,19 +8,20 @@ Scripts Python qui dessinent des arbres généalogiques et des graphes de parent
 - **Graphviz**, seulement pour `graphe_relations_graphviz.py`. Le script utilise en priorité un dossier `Graphviz-*` placé dans le projet (il doit contenir `bin/dot.exe`), sinon le `dot` installé sur l'ordinateur.
 - Placez votre fichier GEDCOM dans le dossier du projet sous le nom `arbre.ged`, ou indiquez-le avec `--fichier`.
 
-## Les trois scripts
+## Les quatre scripts
 
 | Script | Ce qu'il dessine | Fichiers créés dans `sorties/` |
 |---|---|---|
 | `arbre_genealogique.py` | arbre des descendants, des ascendants ou des deux | `arbre_horizontal.html`, `arbre_vertical.html` |
 | `graphe_relations_graphviz.py` | graphe de la parenté, dessiné par Graphviz | `arbre_relations.dot`, `.svg`, `.pdf` et `arbre_relations_graphviz.html` |
 | `graphe_relations_html.py` | graphe de la parenté par génération, sans Graphviz | `arbre_relations_generations.html` |
+| `graphe_relations_elk.py` | graphe de la parenté, disposé par ELK dans le navigateur | `arbre_relations_elk.html` |
 
 Chaque lancement remplace les fichiers précédents du même nom.
 
 ## Utilisation
 
-Les deux premiers scripts posent leurs questions à l'écran quand un choix manque ; Entrée garde la valeur proposée.
+Tous les scripts sauf `graphe_relations_html.py` posent leurs questions à l'écran quand un choix manque ; Entrée garde la valeur proposée.
 
 ```
 python arbre_genealogique.py
@@ -33,6 +34,7 @@ Les choix peuvent aussi être donnés directement :
 python arbre_genealogique.py --personne "Jean Dupont" --deux --distance 3
 python graphe_relations_graphviz.py --personne I12 --relation ascendante --fratrie oui --distance 4
 python graphe_relations_html.py --personne I12 --distance 3
+python graphe_relations_elk.py --personne I12 --relation deux --fratrie oui --distance 3
 ```
 
 ### Options communes
@@ -60,13 +62,25 @@ python graphe_relations_html.py --personne I12 --distance 3
 | `--format` | `a4` ou `a3` : ajuste le PDF à une page |
 | `--sans-pdf` | ne crée pas le PDF |
 
+### `graphe_relations_elk.py`
+
+Mêmes options `--relation`, `--fratrie` et `--distance` que la version Graphviz. La page contient la bibliothèque elkjs et fonctionne sans Internet. Pour obtenir un PDF, utilisez le bouton « Imprimer ».
+
+### Ordre des frères et sœurs
+
+`graphe_relations_html.py` et `graphe_relations_elk.py` les rangent de l'aîné au plus jeune, dates inconnues en dernier, et gardent les couples côte à côte. Quand les frères et sœurs des deux conjoints sont affichés, le couple est placé dans une seule des deux fratries ; l'autre peut alors ne pas suivre l'ordre des naissances.
+
 ## Lire les dessins
 
 - **Dates :** `°` naissance, `†` décès, `&` union, `~` environ, `<` avant, `>` après, `..` entre deux dates.
 - **`…` :** la famille continue au-delà de ce qui est affiché.
-- **Graphe Graphviz :** le fond indique la distance à la personne de départ (gris : elle-même, bleu : 1, vert : 2, crème : 3, blanc : au-delà) ; la bordure est bleue pour un homme, rose pour une femme, grise si le sexe est inconnu.
+- **Graphes Graphviz et ELK :** le fond indique la distance à la personne de départ (gris : elle-même, bleu : 1, vert : 2, crème : 3, blanc : au-delà) ; la bordure est bleue pour un homme, rose pour une femme, grise si le sexe est inconnu.
 
 Les pages HTML permettent de zoomer, de se déplacer, de rechercher une personne et d'imprimer. Dans les graphes, survoler une fiche ou une union isole ses liens.
+
+## Bibliothèque incluse
+
+`elkjs/` contient [elkjs](https://github.com/kieler/elkjs) 0.12.2, sous licence EPL-2.0 (voir `elkjs/LICENSE.md`).
 
 ## Données personnelles
 

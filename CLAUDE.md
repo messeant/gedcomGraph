@@ -14,12 +14,14 @@ Scripts Python qui dessinent des arbres et des graphes de parenté à partir d'u
 - `arbre_genealogique.py` : arbres horizontal et vertical, calculés sans Graphviz.
 - `graphe_relations_graphviz.py` : DOT, puis SVG, PDF et page web par Graphviz.
 - `graphe_relations_html.py` : graphe par génération, calculé sans Graphviz.
+- `graphe_relations_elk.py` : Python prépare les cases (un couple = une case) et leur ordre ; elkjs calcule les positions dans la page. `greedySwitch` doit rester à `OFF`, sinon ELK change l'ordre des fratries.
+- `elkjs/` : bibliothèque elkjs, non modifiée ; ne pas la lire ni la reformater.
 
-`collect_subgraph` sert aux deux graphes : ses valeurs par défaut (`relation="deux"`, `fratrie=True`) doivent garder le même résultat pour `graphe_relations_html.py`.
+`collect_subgraph` sert à tous les graphes : ses valeurs par défaut (`relation="deux"`, `fratrie=True`) doivent garder le même résultat pour `graphe_relations_html.py`.
 
 ## Conventions
 
-- Bibliothèque standard uniquement ; pas de dépendance à installer.
+- Bibliothèque standard uniquement ; pas de dépendance à installer (elkjs est fourni dans le projet).
 - Textes affichés, commentaires, docstrings, options et messages de commit en français.
 - Fichiers Python en UTF-8 avec fins de ligne CRLF : les conserver.
 - Un choix absent de la commande est demandé avec `ask` ; sans clavier, la valeur par défaut est prise.
