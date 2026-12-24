@@ -72,7 +72,7 @@ Mêmes options `--relation`, `--fratrie` et `--distance` que la version Graphviz
 
 ## Lire les dessins
 
-- **Dates :** `°` naissance, `†` décès, `&` union, `~` environ, `<` avant, `>` après, `..` entre deux dates.
+- **Dates :** `°` naissance, `†` décès, `&` union, `~` environ, `<` avant, `>` après, `..` entre deux dates. Une date du calendrier républicain est convertie, avec l'originale entre parenthèses : `04/07/1803 (15 mess. an 11)`.
 - **`…` :** la famille continue au-delà de ce qui est affiché.
 - **Graphes Graphviz et ELK :** le fond indique la distance à la personne de départ (gris : elle-même, bleu : 1, vert : 2, crème : 3, blanc : au-delà) ; la bordure est bleue pour un homme, rose pour une femme, grise si le sexe est inconnu.
 

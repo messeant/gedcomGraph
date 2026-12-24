@@ -26,7 +26,7 @@ def plan_unions(active_fams: dict, pos: dict, sizes: dict, generations: dict) ->
             txt = f"&amp;{escape(fam['MARR'])}" if fam["MARR"] else "&amp;"
             plans[fid] = {
                 "gen": max(generations[a], generations[b]), "couple": (a, b), "legs": {}, "order": (span, idx),
-                "badge_txt": txt, "badge_w": max(32, len(txt) * 5.6 + 10),
+                "badge_txt": txt, "badge_w": max(32, min(len(txt), 16) * 5.6 + max(0, len(txt) - 16) * 4.2 + 10),
             }
         elif ps:
             slots.setdefault(ps[0], []).append(((1, 0, idx), fid))

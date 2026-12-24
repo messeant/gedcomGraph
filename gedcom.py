@@ -4,6 +4,7 @@ import re
 import sys
 import unicodedata
 from collections import deque
+from datetime import date, timedelta
 from pathlib import Path
 
 PROJET = Path(__file__).resolve().parent
@@ -31,9 +32,47 @@ def month_number(word: str) -> str:
     return found.pop() if len(found) == 1 else ""
 
 
+# Calendrier républicain : douze mois de 30 jours, puis les jours complémentaires
+REPUBLICAN_MONTHS = {  # code GEDCOM : abréviation affichée
+    "VEND": "vend.", "BRUM": "brum.", "FRIM": "frim.", "NIVO": "niv.", "PLUV": "pluv.", "VENT": "vent.",
+    "GERM": "germ.", "FLOR": "flor.", "PRAI": "prair.", "MESS": "mess.", "THER": "therm.", "FRUC": "fruct.",
+    "COMP": "compl.",
+}
+REPUBLICAN_LEAP_YEARS = (3, 7, 11)  # années de 366 jours
+
+
+def fmt_republican(text: str) -> str:
+    """Convertit une date républicaine (« 15 MESS 11 ») en « 04/07/1803 (15 mess. an 11) » ; "" si elle est invalide.
+
+    Sans jour ou sans mois, donne l'intervalle correspondant : a..b.
+    """
+    m = re.match(r"^(?:(?:(\d{1,2})\s+)?([^\W\d_]+)\.?\s+)?(\d{1,2})$", text.strip())
+    if not m or not 1 <= int(m.group(3)) <= 14:
+        return ""
+    year = int(m.group(3))
+    leap = year in REPUBLICAN_LEAP_YEARS
+    start = date(1792, 9, 22) + timedelta(365 * (year - 1) + sum(y < year for y in REPUBLICAN_LEAP_YEARS))
+    if not m.group(2):
+        return f"{start.year}..{start.year + 1} (an {year})"
+    word = sans_accents(m.group(2)).upper()[:4]
+    if word not in REPUBLICAN_MONTHS:
+        return ""
+    month = list(REPUBLICAN_MONTHS).index(word)
+    original = f"{REPUBLICAN_MONTHS[word]} an {year}"
+    length = 30 if month < 12 else 5 + leap
+    first = start + timedelta(30 * month)
+    if m.group(1):
+        day = int(m.group(1))
+        return f"{first + timedelta(day - 1):%d/%m/%Y} ({day} {original})" if 1 <= day <= length else ""
+    last = first + timedelta(length - 1)
+    begin, end = f"{first:%m/%Y}", f"{last:%m/%Y}"
+    return (begin if begin == end else f"{begin}..{end}") + f" ({original})"
+
+
 def fmt_date(raw: str) -> str:
     """Convertit une date GEDCOM en format compact : jj/mm/aaaa, mm/aaaa ou aaaa.
 
+    Une date du calendrier républicain est convertie en date grégorienne, l'originale suit entre parenthèses.
     ~ environ, < avant, > après, a..b entre deux dates, a-b période.
     Une date non reconnue est rendue telle quelle.
     """
@@ -65,6 +104,9 @@ def fmt_date(raw: str) -> str:
     m = re.match(r"^@#D(GREGORIAN|JULIAN)@\s*(.+)$", s, re.I)
     if m:
         return fmt_date(m.group(2)) + (" (jul.)" if m.group(1).upper() == "JULIAN" else "")
+    m = re.match(r"^(?:@#DFRENCH R@|FRENCH_R\b)\s*(.+)$", s, re.I)
+    if m:
+        return fmt_republican(m.group(1)) or m.group(1)
     m = re.match(r"^(?:(?:(\d{1,2})\s+)?([^\W\d_]+\.?)\s+)?(\d{3,4})$", s)
     if m:
         day, month, year = m.groups()

@@ -305,10 +305,19 @@ def render_svg_vertical(
         up = with_union_lines(up)
         main_root = down or up
 
+    def widest(node):
+        own = max((text_width(txt, role, font_size) for txt, role in node["lines"]), default=0)
+        return max([own, *(widest(k) for k in node["children"])])
+
+    # Colonnes élargies si une ligne (date républicaine, nom sans espace…) dépasse la largeur prévue
+    column_w = max(widest(half) for half in (up, down) if half) + 4
+
     def layout_v(node):
         """Calcule les hauteurs ; retourne la largeur de la branche."""
         node["vh"] = len(node["lines"]) * line_h + 4
         node["sub_h"] = node["vh"]
+        if node["w"]:  # 0 : racine des ascendants, écrite par l'autre moitié
+            node["w"] = max(node["w"], column_w)
         kids = node["children"]
         if not kids:
             return node["w"]
