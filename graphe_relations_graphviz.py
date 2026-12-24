@@ -6,7 +6,7 @@ from html import escape, unescape
 from pathlib import Path
 
 from gedcom import (
-    PROJET, SORTIES, argument_parser, ask, collect_subgraph, distance_valide, load_from_args, person_lines,
+    PROJET, SORTIES, argument_parser, ask, collect_subgraph, distance_valide, load_from_args, men_first, person_lines,
 )
 from page_html import HOVER_SCRIPT, HOVER_STYLE, build_page
 
@@ -78,6 +78,19 @@ def cut_people(individuals: dict, families: dict, distances: dict, further: dict
     return cut
 
 
+def men_left_families(root_id: str, individuals: dict, active_fams: dict) -> dict:
+    """Familles avec l'homme en premier parent ; celles des ancêtres d'abord, la branche de l'homme avant l'autre."""
+    fams = {fid: {**fam, "parents": men_first(fam["parents"], individuals)} for fid, fam in active_fams.items()}
+    origin = {c: fid for fid, fam in fams.items() for c in fam["children"]}
+    ordered, todo = {}, [root_id]
+    while todo:
+        fid = origin.get(todo.pop())
+        if fid is not None and fid not in ordered:
+            ordered[fid] = fams[fid]
+            todo += reversed(fams[fid]["parents"])
+    return {**ordered, **fams}
+
+
 def couple_cluster(fid: str, fam: dict) -> list:
     """Groupe invisible qui garde un couple et son union côte à côte ; vide s'il n'y a qu'un parent."""
     if len(fam["parents"]) < 2:
@@ -103,13 +116,19 @@ def html_label(ind: dict, date_color: str, is_cut: bool) -> str:
 
 def render_dot(
     root_id: str, individuals: dict, distances: dict, generations: dict, active_fams: dict,
-    cut: set = frozenset(), rankdir: str = "TB",
+    cut: set = frozenset(), rankdir: str = "TB", men_left: bool = False,
 ) -> str:
     """Génère un graphe Graphviz DOT compact optimisé pour limiter les croisements :
     - remincross, mclimit, nslimit, splines=polyline, concentrate=true
     - clusters invisibles par couple + pastille d'union juste en dessous des parents
     - poids forts sur les liaisons parents <-> union
+
+    men_left : demande l'homme à gauche (en haut si rankdir vaut LR) ; Graphviz ne le respecte pas toujours.
     """
+    if men_left:
+        active_fams = men_left_families(root_id, individuals, active_fams)
+        if rankdir == "LR":  # Graphviz range alors de bas en haut
+            active_fams = {fid: {**fam, "parents": fam["parents"][::-1]} for fid, fam in active_fams.items()}
     gen_layers = {}
     for pid, g in generations.items():
         gen_layers.setdefault(g, []).append(pid)
@@ -146,6 +165,12 @@ def render_dot(
     ]
 
     fam_palette = ["#475569", "#0f766e", "#7c3aed", "#b45309", "#1d4ed8", "#be123c"]
+
+    if men_left:  # liens invisibles, sans effet si leur poids est nul ou s'ils sont déclarés après les fiches
+        for fam in active_fams.values():
+            for left, right in zip(fam["parents"], fam["parents"][1:]):
+                out.append(f"  {safe_id(left)} -> {safe_id(right)} [style=invis, weight=1];")
+        out.append("")
 
     # Déclaration des individus regroupés par génération
     for g in sorted_gens:
@@ -361,6 +386,7 @@ if __name__ == "__main__":
     graph = collect_subgraph(root_id, ind, fam, distance, relation, fratrie)
     further = collect_subgraph(root_id, ind, fam, distance + 1, relation, fratrie)[0]
     view = {"cut": cut_people(ind, fam, graph[0], further), "rankdir": RANKDIR[args.orientation]}
+    view["men_left"] = relation == "ascendante"
 
     out_dot = SORTIES / "arbre_relations.dot"
     out_pdf = SORTIES / "arbre_relations.pdf"

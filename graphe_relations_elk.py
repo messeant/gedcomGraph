@@ -4,7 +4,8 @@ from html import escape
 
 from arbre_genealogique import text_width
 from gedcom import (
-    PROJET, SORTIES, argument_parser, ask, birth_key, collect_subgraph, distance_valide, load_from_args, person_lines,
+    PROJET, SORTIES, ancestors_of, argument_parser, ask, birth_key, collect_subgraph, distance_valide, load_from_args,
+    men_first, person_lines,
 )
 from graphe_relations_graphviz import (
     DIST_COLORS, RELATION_LABELS, RELATIONS, SEX_COLORS, UNION_BORDER, UNION_FILL, UNION_TEXT, cut_people, oui_non,
@@ -137,17 +138,24 @@ def build_units(generations: dict, active_fams: dict, origins: dict) -> list:
     return units
 
 
-def order_units(root_id: str, individuals: dict, generations: dict, active_fams: dict) -> list:
+def order_units(
+    root_id: str, individuals: dict, generations: dict, active_fams: dict, ascending: bool = False
+) -> list:
     """Cases rangées de gauche à droite ; dans chaque fratrie, de l'aîné au plus jeune.
 
     Un couple dont les deux fratries sont affichées ne peut être que dans une seule : on choisit celle qui
     laisse le moins de frères et sœurs du mauvais côté.
+    L'homme est à gauche dans les couples d'ancêtres, et dans toutes les unions si ascending est vrai.
     """
     origins = {}
     for fid, fam in active_fams.items():
         for c in fam["children"]:
             origins.setdefault(c, fid)
     units = build_units(generations, active_fams, origins)
+    ancestors = ancestors_of(root_id, active_fams)
+    man_left = {i for i, unit in enumerate(units) if ascending or sum(p in ancestors for p in unit) > 1}
+    for i in man_left:
+        units[i] = men_first(units[i], individuals)
     unit_of = {p: i for i, unit in enumerate(units) for p in unit}
     unions = {}
     for fid, fam in active_fams.items():
@@ -173,7 +181,7 @@ def order_units(root_id: str, individuals: dict, generations: dict, active_fams:
         host[u] = chosen
         rank = {first: 0, second: 1}
         sides = [rank[origins[p]] for p in units[u] if origins.get(p) in rank]
-        if sides[0] > sides[-1]:
+        if sides[0] > sides[-1] and u not in man_left:
             units[u].reverse()
         return first, second
 
@@ -223,7 +231,9 @@ def order_units(root_id: str, individuals: dict, generations: dict, active_fams:
         fids = unit_origins[u]
         if len(fids) == 2 and u not in host and not done.intersection(fids):
             a, b = fids
-            fids = choose(u, [(a, b, a), (a, b, b), (b, a, a), (b, a, b)])
+            options = [(a, b, a), (a, b, b), (b, a, a), (b, a, b)]
+            # Homme à gauche : sa famille aussi (unit_origins suit l'ordre des conjoints)
+            fids = choose(u, options[:2] if u in man_left else options)
         for fid in fids:
             visit_family(fid)
         place(u)
@@ -266,9 +276,12 @@ def badge_svg(fid: str, x: float, y: float, width: float, text: str) -> str:
     )
 
 
-def build_graph(root_id: str, individuals: dict, distances: dict, generations: dict, active_fams: dict, cut: set) -> tuple:
+def build_graph(
+    root_id: str, individuals: dict, distances: dict, generations: dict, active_fams: dict, cut: set,
+    ascending: bool = False,
+) -> tuple:
     """Prépare le graphe pour ELK ; retourne (données de la page, cases SVG)."""
-    units = order_units(root_id, individuals, generations, active_fams)
+    units = order_units(root_id, individuals, generations, active_fams, ascending)
     unit_of = {p: i for i, unit in enumerate(units) for p in unit}
     fams_of = {pid: [] for pid in distances}
     for fid, fam in active_fams.items():
@@ -415,9 +428,9 @@ def build_graph(root_id: str, individuals: dict, distances: dict, generations: d
 
 def render_page(
     root_id: str, individuals: dict, distances: dict, generations: dict, active_fams: dict, cut: set, max_dist: int,
-    kind: str,
+    kind: str, ascending: bool = False,
 ) -> str:
-    data, shapes = build_graph(root_id, individuals, distances, generations, active_fams, cut)
+    data, shapes = build_graph(root_id, individuals, distances, generations, active_fams, cut, ascending)
     name = individuals[root_id]["name"]
     info = (
         f"<strong>{escape(name)}</strong> — {kind} | Dist. max : {max_dist} | Individus : {len(distances)} | "
@@ -470,7 +483,8 @@ if __name__ == "__main__":
 
     out_html = SORTIES / "arbre_relations_elk.html"
     page = render_page(
-        root_id, ind, *graph, cut_people(ind, fam, graph[0], further), distance, RELATION_LABELS[relation, fratrie]
+        root_id, ind, *graph, cut_people(ind, fam, graph[0], further), distance, RELATION_LABELS[relation, fratrie],
+        relation == "ascendante",
     )
     out_html.write_text(page, encoding="utf-8")
     print(f"Graphe généré :\n  {out_html}")

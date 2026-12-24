@@ -1,7 +1,9 @@
 from collections import deque
 from html import escape
 
-from gedcom import SORTIES, argument_parser, birth_key, collect_subgraph, load_from_args, person_lines
+from gedcom import (
+    SORTIES, ancestors_of, argument_parser, birth_key, collect_subgraph, load_from_args, men_first, person_lines,
+)
 from page_html import HOVER_SCRIPT, HOVER_STYLE, build_page
 
 
@@ -130,11 +132,14 @@ def render_family_tree_html(
         kids = active_fams[fid]["children"]
         return min((birth_key(individuals[p]), kids.index(p)) for p in u["members"] if child_to_fam.get(p) == fid)
 
+    ancestors = ancestors_of(root_id, active_fams)
     couple_fams = []
     for fid, fam in active_fams.items():
         ps = fam["parents"]
         if len(ps) >= 2 and generations.get(ps[0]) == generations.get(ps[1]):
             p1, p2 = sorted(ps[:2], key=lambda x: (distances[x], individuals[x]["name"]))
+            if p1 in ancestors and p2 in ancestors:  # couple d'ancêtres : l'homme à gauche
+                p1, p2 = men_first(ps[:2], individuals)
             couple_fams.append((fid, p1, p2, generations[p1]))
 
     fams_by_parent_gen = {}

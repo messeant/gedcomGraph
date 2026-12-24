@@ -66,6 +66,10 @@ python graphe_relations_elk.py --personne I12 --relation deux --fratrie oui --di
 
 Mêmes options `--relation`, `--fratrie` et `--distance` que la version Graphviz. La page contient la bibliothèque elkjs et fonctionne sans Internet. Pour obtenir un PDF, utilisez le bouton « Imprimer ».
 
+### Homme à gauche
+
+Dans les unions, l'homme est à gauche (au-dessus dans l'arbre vertical) pour tous les couples d'ancêtres, et pour toutes les unions avec `--relation ascendante` dans la version ELK. Avec Graphviz, cela ne s'applique qu'à `--relation ascendante` et le moteur ne le respecte pas toujours.
+
 ### Ordre des frères et sœurs
 
 `graphe_relations_html.py` et `graphe_relations_elk.py` les rangent de l'aîné au plus jeune, dates inconnues en dernier, et gardent les couples côte à côte. Quand les frères et sœurs des deux conjoints sont affichés, le couple est placé dans une seule des deux fratries ; l'autre peut alors ne pas suivre l'ordre des naissances.

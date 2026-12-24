@@ -3,7 +3,7 @@ import argparse
 import textwrap
 from html import escape
 
-from gedcom import SORTIES, argument_parser, ask, distance_valide, load_from_args, person_lines
+from gedcom import SORTIES, argument_parser, ask, distance_valide, load_from_args, men_first, person_lines
 from page_html import build_page
 
 
@@ -69,13 +69,13 @@ def build_node(
 def build_ancestor_node(
     pid: str, individuals: dict, families: dict, seen: set, max_chars: int = 16, max_dist: int | None = None
 ):
-    """Construit l'arbre des ascendants : les "children" d'une case sont ici le père et la mère.
+    """Construit l'arbre des ascendants : les "children" d'une case sont ici le père et la mère, dans cet ordre.
 
     "marriage" est la date d'union de ces parents ("" si elle est inconnue, None s'il n'y a pas d'union à montrer).
     """
     p = individuals.get(pid, {"name": pid, "BIRT": "", "DEAT": ""})
     fam = next((families[f] for f in p.get("famc", []) if f in families), {})
-    parents = fam.get("HUSB", []) + fam.get("WIFE", []) if pid not in seen else []
+    parents = men_first(fam.get("HUSB", []) + fam.get("WIFE", []), individuals) if pid not in seen else []
     hidden = max_dist == 0 and bool(parents)
 
     lines = [("…", "dates")] if hidden else []

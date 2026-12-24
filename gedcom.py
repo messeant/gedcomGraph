@@ -295,6 +295,26 @@ def collect_subgraph(
     return distances, generations, active_fams
 
 
+def men_first(people: list, individuals: dict) -> list:
+    """Les hommes d'abord, puis les sexes inconnus, puis les femmes ; garde l'ordre donné à égalité."""
+    return sorted(people, key=lambda p: {"M": 0, "F": 2}.get(individuals.get(p, {}).get("SEX"), 1))
+
+
+def ancestors_of(root_id: str, active_fams: dict) -> set:
+    """Ancêtres affichés d'une personne."""
+    parents_of = {}
+    for fam in active_fams.values():
+        for c in fam["children"]:
+            parents_of.setdefault(c, []).extend(fam["parents"])
+    found, todo = set(), [root_id]
+    while todo:
+        for p in parents_of.get(todo.pop(), []):
+            if p not in found:
+                found.add(p)
+                todo.append(p)
+    return found
+
+
 # ---------------------------------------------------------------------------
 # Ligne de commande
 # ---------------------------------------------------------------------------
