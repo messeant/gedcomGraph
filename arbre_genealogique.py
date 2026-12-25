@@ -66,11 +66,20 @@ def build_node(
     return {"lines": lines, "people": people, "children": children_nodes, "hidden": hidden, "w": node_w, "h": node_h}
 
 
+def unknown_parent_node(max_chars: int = 16) -> dict:
+    """Case « ? » d'un parent absent du fichier ; sans "people", elle n'est ni comptée ni trouvée par la recherche."""
+    return {
+        "pid": None, "lines": [("?", "dates")], "people": [], "children": [], "hidden": False, "marriage": None,
+        "w": max_chars * 6.5 + 10, "h": 13 + 6,
+    }
+
+
 def build_ancestor_node(
     pid: str, individuals: dict, families: dict, seen: set, max_chars: int = 16, max_dist: int | None = None
 ):
     """Construit l'arbre des ascendants : les "children" d'une case sont ici le père et la mère, dans cet ordre.
 
+    Si un seul des deux est dans le fichier, une case « ? » tient la place de l'autre.
     "marriage" est la date d'union de ces parents ("" si elle est inconnue, None s'il n'y a pas d'union à montrer).
     """
     p = individuals.get(pid, {"name": pid, "BIRT": "", "DEAT": ""})
@@ -89,7 +98,11 @@ def build_ancestor_node(
         next_dist = None if max_dist is None else max_dist - 1
         for parent in parents:
             parent_nodes.append(build_ancestor_node(parent, individuals, families, seen | {pid}, max_chars, next_dist))
-        if len(parents) > 1 or (parents and fam.get("MARR")):
+        if len(parents) == 1:
+            sex = individuals.get(parents[0], {}).get("SEX")
+            is_father = sex == "M" or (sex != "F" and parents[0] in fam.get("HUSB", []))
+            parent_nodes.insert(1 if is_father else 0, unknown_parent_node(max_chars))
+        if parents:
             marriage = fam.get("MARR", "")
     return {
         "pid": pid, "lines": lines, "people": people, "children": parent_nodes, "hidden": hidden, "marriage": marriage,
@@ -112,7 +125,7 @@ def mark_implexes(root: dict) -> tuple:
             children_of.setdefault(parent["pid"], set()).add(node["pid"])
         todo += reversed(node["children"])
 
-    repeated = {pid: nodes for pid, nodes in places.items() if len(nodes) > 1}
+    repeated = {pid: nodes for pid, nodes in places.items() if pid and len(nodes) > 1}
     framed = [pid for pid in repeated if len(children_of.get(pid, ())) > 1]
     colors = {}  # un couple a les mêmes enfants, donc la même couleur
     for pid in framed:

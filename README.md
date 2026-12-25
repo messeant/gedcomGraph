@@ -60,7 +60,7 @@ python graphe_relations_elk.py --personne I12 --relation deux --fratrie oui --di
 
 ### `arbre_genealogique.py`
 
-`--descendants`, `--ascendants` ou `--deux`. Avec `--deux`, les ascendants sont au-dessus de la personne (à gauche dans la version verticale) et les descendants au-dessous (à droite).
+`--descendants`, `--ascendants` ou `--deux`. Avec `--deux`, les ascendants sont au-dessus de la personne (à gauche dans la version verticale) et les descendants au-dessous (à droite). Quand un seul parent d'une personne est dans le fichier, un « ? » tient la place de l'autre chez les ascendants.
 
 ### `graphe_relations_graphviz.py`
 
