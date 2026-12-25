@@ -12,6 +12,7 @@ from graphe_relations_graphviz import (
     relation_valide,
 )
 from graphe_relations_html import plan_unions
+from implexes import implexe_attributes, implexe_info, implexe_svg
 from page_html import HOVER_SCRIPT, HOVER_STYLE, build_page
 
 ELK_JS = PROJET / "elkjs" / "elk.bundled.js"
@@ -22,7 +23,6 @@ COUPLE_GAP = 10  # entre deux conjoints
 BADGE_H = 15
 LEVEL_H = BADGE_H + 6  # entre deux unions superposées d'une même personne
 FAMILY_COLORS = ["#475569", "#0f766e", "#7c3aed", "#b45309", "#1d4ed8", "#be123c"]
-IMPLEXE_COLOR = "#ea580c"
 
 ELK_OPTIONS = {
     "elk.algorithm": "layered",
@@ -249,31 +249,6 @@ def order_units(
     return [units[u] for u in order]
 
 
-def implexe_svg(x: float, size: tuple, count: int, converges: bool) -> str:
-    """Pastille « ×2 » au coin d'une fiche, avec un contour épais si les lignées se rejoignent à cette personne.
-
-    Les couleurs sont dans "style" pour rester visibles quand la fiche est sur un plus court chemin.
-    """
-    w, h = size
-    out = ""
-    if converges:
-        out = (
-            f'<rect x="{x - w / 2 - 2.5:.1f}" y="-2.5" width="{w + 5:.1f}" height="{h + 5:.1f}" rx="8" '
-            f'style="fill:none;stroke:{IMPLEXE_COLOR};stroke-width:3"/>'
-        )
-    text = f"×{count}"
-    width = 7 + 5 * len(text)
-    left = x + w / 2 + 5 - width
-    fill, color = (IMPLEXE_COLOR, "#ffffff") if converges else ("#ffffff", "#c2410c")
-    return out + (
-        f'<g><title>{count} lignées mènent à cette personne</title>'
-        f'<rect x="{left:.1f}" y="-8" width="{width}" height="11" rx="5.5" '
-        f'style="fill:{fill};stroke:{IMPLEXE_COLOR};stroke-width:1"/>'
-        f'<text x="{left + width / 2:.1f}" y="0.6" text-anchor="middle" font-size="8" font-weight="700" '
-        f'fill="{color}" font-family="system-ui, sans-serif">{text}</text></g>'
-    )
-
-
 def person_svg(
     pid: str, x: float, size: tuple, ind: dict, dist: int, is_cut: bool, fams: list, implexe: str = "",
     attributes: str = "",
@@ -455,17 +430,8 @@ def build_graph(
             link(source, top_port(c), fid, colors[fid], c)
 
     several, convergences = find_implexes(root_id, active_fams)
-    marks = {p: implexe_svg(pos[p][0] - left[unit_of[p]], sizes[p], n, p in convergences) for p, n in several.items()}
-    attributes = {p: f' data-implexe="{n}"' for p, n in several.items()}
-    if several:  # filiations suivies au clic pour montrer toutes les lignées
-        parents_of = {}
-        for fid, fam in active_fams.items():
-            for c in fam["children"]:
-                for p in fam["parents"]:
-                    parents_of.setdefault(c, {}).setdefault(p, fid)
-        for c in ancestors_of(root_id, active_fams) | {root_id}:
-            pairs = ",".join(f"{fid}:{p}" for p, fid in parents_of.get(c, {}).items())
-            attributes[c] = attributes.get(c, "") + f' data-parents="{escape(pairs)}"'
+    marks = {p: implexe_svg(pos[p][0] - left[unit_of[p]], 0, sizes[p], n, p in convergences) for p, n in several.items()}
+    attributes = implexe_attributes(root_id, active_fams)
     drawn = []
     for u, unit in enumerate(units):
         people = "".join(
@@ -491,18 +457,10 @@ def render_page(
 ) -> str:
     data, shapes = build_graph(root_id, individuals, distances, generations, active_fams, cut, ascending)
     name = individuals[root_id]["name"]
-    several, convergences = find_implexes(root_id, active_fams)
-    implexes = "Implexes : aucun affiché"
-    if several:
-        implexes = (
-            f"Implexes : {len(several)} ancêtres à plusieurs lignées (×2, ×3…), "
-            f"dont {len(convergences)} où elles se rejoignent (contour orange) ; "
-            "cliquez sur l'un d'eux pour voir toutes ses lignées"
-        )
     info = (
         f"<strong>{escape(name)}</strong> — {kind} | Dist. max : {max_dist} | Individus : {len(distances)} | "
         "Bordure bleue : homme, rose : femme | … : famille non affichée | "
-        f"{implexes} | "
+        f"{implexe_info(root_id, active_fams)} | "
         "<em>Survolez une fiche ou une union pour isoler ses liens, "
         "cliquez sur une fiche pour voir son plus court chemin</em>"
     )

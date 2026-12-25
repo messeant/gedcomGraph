@@ -6,8 +6,10 @@ from html import escape, unescape
 from pathlib import Path
 
 from gedcom import (
-    PROJET, SORTIES, argument_parser, ask, collect_subgraph, distance_valide, load_from_args, men_first, person_lines,
+    PROJET, SORTIES, argument_parser, ask, collect_subgraph, distance_valide, find_implexes, load_from_args, men_first,
+    person_lines,
 )
+from implexes import IMPLEXE_COLOR, IMPLEXE_TEXT, implexe_attributes, implexe_info
 from page_html import HOVER_SCRIPT, HOVER_STYLE, build_page
 
 GRAPHVIZ_TIMEOUT = 300  # secondes
@@ -99,8 +101,12 @@ def couple_cluster(fid: str, fam: dict) -> list:
     return [f'  subgraph cluster_U_{safe_id(fid)} {{ style="invis"; margin=2; {members} U_{safe_id(fid)}; }}']
 
 
-def html_label(ind: dict, date_color: str, is_cut: bool) -> str:
-    """Libellé HTML de Graphviz : prénoms, nom en gras, dates plus petites, « … » si la famille continue."""
+def html_label(ind: dict, date_color: str, is_cut: bool, count: int = 1, converges: bool = False) -> str:
+    """Libellé HTML de Graphviz : prénoms, nom en gras, dates plus petites, « … » si la famille continue.
+
+    count : nombre de lignées, écrit « ×2 » s'il y en a plusieurs. converges : cadre orange dans la fiche, dont la
+    bordure garde ainsi la couleur du sexe.
+    """
     out = []
     for txt, role in person_lines(ind):
         txt = escape(txt, quote=False)
@@ -111,7 +117,15 @@ def html_label(ind: dict, date_color: str, is_cut: bool) -> str:
         out.append(txt)
     if is_cut:
         out.append(f'<font color="{date_color}">…</font>')
-    return "<" + "<br/>".join(out) + ">"
+    if count > 1:
+        out.append(f'<font color="{IMPLEXE_TEXT}"><b>×{count}</b></font>')
+    text = "<br/>".join(out)
+    if converges:
+        text = (
+            f'<table border="2" color="{IMPLEXE_COLOR}" style="rounded" cellborder="0" cellspacing="0" '
+            f'cellpadding="3"><tr><td>{text}</td></tr></table>'
+        )
+    return f"<{text}>"
 
 
 def render_dot(
@@ -172,6 +186,8 @@ def render_dot(
                 out.append(f"  {safe_id(left)} -> {safe_id(right)} [style=invis, weight=1];")
         out.append("")
 
+    several, convergences = find_implexes(root_id, active_fams)
+
     # Déclaration des individus regroupés par génération
     for g in sorted_gens:
         out.append(f"  // Génération {g:+d}")
@@ -183,7 +199,7 @@ def render_dot(
             sid = safe_id(pid)
             d = distances[pid]
             fill = DIST_COLORS.get(d, "#ffffff")
-            label = html_label(individuals[pid], "#475569", pid in cut)
+            label = html_label(individuals[pid], "#475569", pid in cut, several.get(pid, 1), pid in convergences)
             border = SEX_COLORS.get(individuals[pid].get("SEX"), "#94a3b8")
             out.append(f'    {sid} [label={label}, fillcolor="{fill}", fontcolor="#0f172a", color="{border}", penwidth=1.6];')
             # Lien invisible : garde le libellé avant toutes les fiches de sa génération
@@ -312,6 +328,8 @@ def render_svg_page(
         for pid in fam["parents"] + fam["children"]:
             fams_of[pid].append(fid)
 
+    attributes = implexe_attributes(root_id, active_fams)
+
     def annotate(m):
         """Remplace le <title> technique de Graphviz par les attributs qu'attend la page."""
         kind, title = m.group(1), unescape(m.group(2))
@@ -328,18 +346,21 @@ def render_svg_page(
         root_attr = " data-racine" if pid == root_id else ""
         return (
             f'<g class="node" data-pid="{escape(pid)}" data-nom="{escape(individuals[pid]["name"])}" '
-            f'data-fams="{escape(",".join(fams_of[pid]))}"{root_attr} style="cursor:pointer">'
+            f'data-fams="{escape(",".join(fams_of[pid]))}"{root_attr}{attributes.get(pid, "")} style="cursor:pointer">'
         )
 
     width, height = (v * SVG_SCALE for v in svg_size(svg))
     content = svg[svg.index(">", svg.index("<svg")) + 1:svg.rindex("</svg>")]
     content = re.sub(r'<g id="[^"]*" class="(node|edge)">\s*<title>(.*?)</title>', annotate, content)
     content = re.sub(r"<title>.*?</title>|<!--.*?-->", "", content, flags=re.S)
+    # En "style", le cadre des implexes reste orange quand la fiche est sur un chemin affiché au clic
+    content = content.replace(f'stroke="{IMPLEXE_COLOR}"', f'style="stroke:{IMPLEXE_COLOR}"')
 
     name = individuals[root_id]["name"]
     info = (
         f"<strong>{escape(name)}</strong> — {kind} | Dist. max : {max_dist} | Individus : {len(distances)} | "
         "Bordure bleue : homme, rose : femme | … : famille non affichée | "
+        f"{implexe_info(root_id, active_fams)} | "
         "<em>Survolez une fiche ou une union pour isoler ses liens, "
         "cliquez sur une fiche pour voir son plus court chemin</em>"
     )

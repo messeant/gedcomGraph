@@ -92,9 +92,40 @@ def build_ancestor_node(
         if len(parents) > 1 or (parents and fam.get("MARR")):
             marriage = fam.get("MARR", "")
     return {
-        "lines": lines, "people": people, "children": parent_nodes, "hidden": hidden, "marriage": marriage,
+        "pid": pid, "lines": lines, "people": people, "children": parent_nodes, "hidden": hidden, "marriage": marriage,
         "w": max_chars * 6.5 + 10, "h": len(lines) * 13 + 6,
     }
+
+
+def mark_implexes(root: dict) -> tuple:
+    """Écrit « ×2 », « ×3 »… sous les ancêtres répétés dans l'arbre des ascendants, un par lignée.
+
+    Ceux où des lignées se rejoignent (par des enfants différents) reçoivent aussi "cadre", une couleur commune à
+    toutes les répétitions du couple. Retourne (nombre d'ancêtres répétés, nombre de ceux qui ont un cadre).
+    """
+    places, children_of = {}, {}  # individu : ses cases ; individu : ses enfants dans l'arbre
+    todo = [root]
+    while todo:
+        node = todo.pop()
+        places.setdefault(node["pid"], []).append(node)
+        for parent in node["children"]:
+            children_of.setdefault(parent["pid"], set()).add(node["pid"])
+        todo += reversed(node["children"])
+
+    repeated = {pid: nodes for pid, nodes in places.items() if len(nodes) > 1}
+    framed = [pid for pid in repeated if len(children_of.get(pid, ())) > 1]
+    colors = {}  # un couple a les mêmes enfants, donc la même couleur
+    for pid in framed:
+        colors.setdefault(frozenset(children_of[pid]), FRAME_COLORS[len(colors) % len(FRAME_COLORS)])
+    for pid, nodes in repeated.items():
+        for node in nodes:
+            start, end, name = node["people"][0]
+            node["lines"].insert(end, (f"×{len(nodes)}", "implexe"))
+            node["people"][0] = (start, end + 1, name)
+            node["h"] += 13
+            if pid in framed:
+                node["cadre"] = colors[frozenset(children_of[pid])]
+    return len(repeated), len(framed)
 
 
 def with_union_lines(node: dict, union: str | None = None) -> dict:
@@ -117,7 +148,9 @@ PALETTE = {
     "union": ("#0f766e", "600"),
     "spouse_prenoms": ("#1e3a8a", "400"),
     "spouse_nom": ("#1e3a8a", "700"),
+    "implexe": ("#c2410c", "700"),
 }
+FRAME_COLORS = ["#ea580c", "#2563eb", "#c026d3", "#0891b2", "#7c3aed", "#65a30d"]  # un couple commun, une couleur
 
 
 def draw_texts(node: dict, x: float, first_y: float, line_h: float, font_size: float, anchor: str, is_root: bool) -> str:
@@ -129,7 +162,18 @@ def draw_texts(node: dict, x: float, first_y: float, line_h: float, font_size: f
         if i in starts:
             root_attr = " data-racine" if is_root and i == node["people"][0][0] else ""
             out.append(f'<g class="node" data-nom="{escape(starts[i])}"{root_attr}>')
+            if node.get("cadre"):
+                own = node["lines"][i:node["people"][0][1]]
+                w = max(text_width(t, r, font_size) for t, r in own)
+                left = x - w * {"start": 0, "middle": 0.5, "end": 1}[anchor]
+                out.append(
+                    f'<rect x="{left - 2:.1f}" y="{first_y + i * line_h - font_size - 0.5:.1f}" width="{w + 4:.1f}" '
+                    f'height="{(len(own) - 1) * line_h + font_size + 3.5:.1f}" rx="4" fill="{node["cadre"]}" '
+                    f'fill-opacity="0.1" stroke="{node["cadre"]}" stroke-width="1.6"/>'
+                )
         color, weight = PALETTE.get(role, ("#374151", "400"))
+        if role == "implexe":
+            color = node.get("cadre", color)
         if role in ("prenoms", "nom") and not node["children"] and not node["hidden"]:
             color = "#1d4ed8"
         out.append(
@@ -141,7 +185,9 @@ def draw_texts(node: dict, x: float, first_y: float, line_h: float, font_size: f
     return "".join(out)
 
 
-def tree_page(up: dict | None, down: dict | None, kind: str, shapes: list, width: float, height: float) -> str:
+def tree_page(
+    up: dict | None, down: dict | None, kind: str, shapes: list, width: float, height: float, implexes: tuple = (0, 0)
+) -> str:
     def count(node):
         return len(node["people"]) + sum(count(k) for k in node["children"]) if node else 0
 
@@ -153,6 +199,12 @@ def tree_page(up: dict | None, down: dict | None, kind: str, shapes: list, width
         title, detail = "Arbre de descendants", "conjoints compris"
     name = (down or up)["people"][0][2]
     info = f"<strong>{escape(name)}</strong> — {count(up) + count(down)} individus, {detail}"
+    if up:
+        repeated, framed = implexes
+        info += " | Implexes : " + (
+            f"{repeated} ancêtres répétés (×2, ×3… : nombre de lignées), dont {framed} où des lignées se rejoignent "
+            "(cadre, de même couleur pour un même couple)" if repeated else "aucun affiché"
+        )
     return build_page(f"{title} {kind} — {name}", "".join(shapes), width, height, info)
 
 
@@ -223,7 +275,9 @@ def layout_tree(node: dict, gap_x: int = 6, gap_y: int = 32):
     return zones
 
 
-def render_svg(up: dict | None, down: dict | None, gap_x: int = 6, gap_y: int = 32) -> str:
+def render_svg(
+    up: dict | None, down: dict | None, gap_x: int = 6, gap_y: int = 32, implexes: tuple = (0, 0)
+) -> str:
     """Arbre déployé en largeur : ascendants (up) au-dessus de la personne de départ, descendants (down) au-dessous.
 
     Avec les deux, la personne est écrite par down et up doit être passé par without_person.
@@ -281,7 +335,7 @@ def render_svg(up: dict | None, down: dict | None, gap_x: int = 6, gap_y: int = 
         draw_half(up, True)
     if down:
         draw_half(down, False)
-    return tree_page(up, down, "horizontal", shapes, width, height)
+    return tree_page(up, down, "horizontal", shapes, width, height, implexes)
 
 
 # ---------------------------------------------------------------------------
@@ -294,6 +348,7 @@ def render_svg_vertical(
     gap_y: int = 6,
     line_h: float = 10.5,
     font_size: float = 8.5,
+    implexes: tuple = (0, 0),
 ) -> str:
     """Arbre en hauteur très compact, de gauche à droite, chaque case centrée sur les suivantes.
 
@@ -378,7 +433,7 @@ def render_svg_vertical(
         width = 14 + layout_v(main_root) + 20
         height = main_root["sub_h"] + 24
         draw_half(main_root, 14, 12, False)
-    return tree_page(up, down, "vertical", shapes, width, height)
+    return tree_page(up, down, "vertical", shapes, width, height, implexes)
 
 
 def generations_valides(text: str) -> int | str:
@@ -437,14 +492,16 @@ if __name__ == "__main__":
     options = {"max_chars": MAX_CHARS, "max_dist": None if distance == "toutes" else distance}
     down = build_node(root_id, ind, fam, set(), **options) if sens != "ascendants" else None
     up = build_ancestor_node(root_id, ind, fam, set(), **options) if sens != "descendants" else None
+    implexes = mark_implexes(up) if up else (0, 0)
     if up and down:
         up = without_person(up)
 
     out_wide = SORTIES / "arbre_horizontal.html"
-    out_wide.write_text(render_svg(up, down, gap_x=6, gap_y=32), encoding="utf-8")
+    out_wide.write_text(render_svg(up, down, gap_x=6, gap_y=32, implexes=implexes), encoding="utf-8")
     out_vertical = SORTIES / "arbre_vertical.html"
     out_vertical.write_text(
-        render_svg_vertical(up, down, col_gap=22, gap_y=6, line_h=10.5, font_size=8.5), encoding="utf-8"
+        render_svg_vertical(up, down, col_gap=22, gap_y=6, line_h=10.5, font_size=8.5, implexes=implexes),
+        encoding="utf-8",
     )
 
     print(f"Arbres générés ({'ascendants et descendants' if sens == 'deux' else sens}, générations : {distance}) :\n  {out_wide}\n  {out_vertical}")

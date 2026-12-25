@@ -167,7 +167,7 @@ HOVER_STYLE = """
   .trace.chemin { display: inline; }
   .trace.chemin, .rel-line.chemin path, .rel-line.chemin polygon,
   .node.chemin rect, .node.chemin path { stroke: var(--lignee, #16a34a); stroke-width: 3.2; }
-  .rel-line.chemin polygon { fill: #16a34a; }
+  .rel-line.chemin polygon { fill: var(--lignee, #16a34a); }
 """
 
 # Surbrillance des liens au survol : individus .node[data-fams], unions .union-badge[data-fam],

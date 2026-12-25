@@ -2,8 +2,10 @@ from collections import deque
 from html import escape
 
 from gedcom import (
-    SORTIES, ancestors_of, argument_parser, birth_key, collect_subgraph, load_from_args, men_first, person_lines,
+    SORTIES, ancestors_of, argument_parser, birth_key, collect_subgraph, find_implexes, load_from_args, men_first,
+    person_lines,
 )
+from implexes import implexe_attributes, implexe_info, implexe_svg
 from page_html import HOVER_SCRIPT, HOVER_STYLE, build_page
 
 
@@ -410,7 +412,7 @@ def render_family_tree_html(
         )
 
     def add_trace(fid_esc, pid, path_d):
-        """Tronçon entre une union et un de ses membres, visible seulement sur un plus court chemin."""
+        """Tronçon entre une union et un de ses membres (ou plusieurs, séparés par des virgules), visible seulement sur un plus court chemin."""
         traces.append(f'<path class="trace" data-fam="{fid_esc}" data-pids="{escape(pid)}" d="{path_d}"/>')
 
     # Palette légère pour mieux distinguer les familles qui se croisent
@@ -492,10 +494,12 @@ def render_family_tree_html(
             if bar_right - bar_left > 0.5:
                 add_halo_line(bar_left, bus_y, bar_right, bus_y, link_color, 1.35, fid_esc)
             # Sans parents affichés, les tronçons se rejoignent au milieu de la barre
-            start = f"M{anchor_x:.1f} {anchor_y:.1f}V" if anchor_x is not None else f"M{(min_cx + max_cx) / 2:.1f} "
+            start_x = anchor_x if anchor_x is not None else (min_cx + max_cx) / 2
+            if anchor_x is not None:  # partie commune à tous les enfants
+                add_trace(fid_esc, ",".join(children), f"M{anchor_x:.1f} {anchor_y:.1f}V{bus_y:.1f}")
             for cx_c, top_c, cid in child_pts:
                 add_halo_line(cx_c, bus_y, cx_c, top_c, link_color, 1.35, fid_esc)
-                add_trace(fid_esc, cid, f"{start}{bus_y:.1f}H{cx_c:.1f}V{top_c:.1f}")
+                add_trace(fid_esc, cid, f"M{start_x:.1f} {bus_y:.1f}H{cx_c:.1f}V{top_c:.1f}")
 
     svg_items.extend(traces + badges)
 
@@ -506,6 +510,8 @@ def render_family_tree_html(
         "birt": ("7.6", "400"),
         "deat": ("7.6", "400"),
     }
+    several, convergences = find_implexes(root_id, active_fams)
+    attributes = implexe_attributes(root_id, active_fams)
     for pid, d in distances.items():
         x, y = pos[pid]
         w, h = sizes[pid]
@@ -519,7 +525,7 @@ def render_family_tree_html(
         root_attr = " data-racine" if pid == root_id else ""
         svg_items.append(
             f'<g class="node" data-pid="{escape(pid)}" data-nom="{escape(individuals[pid]["name"])}" '
-            f'data-fams="{fams_attr}"{root_attr} style="cursor:pointer">'
+            f'data-fams="{fams_attr}"{root_attr}{attributes.get(pid, "")} style="cursor:pointer">'
         )
         svg_items.append(
             f'<rect x="{x - w/2:.1f}" y="{y - h/2:.1f}" width="{w:.1f}" height="{h}" rx="4" '
@@ -533,12 +539,15 @@ def render_family_tree_html(
                 f'<text x="{x:.1f}" y="{top_txt + i * line_h:.1f}" text-anchor="middle" '
                 f'font-size="{fsize}" font-weight="{fweight}" fill="{color}" font-family="system-ui, sans-serif">{escape(txt)}</text>'
             )
+        if pid in several:
+            svg_items.append(implexe_svg(x, y - h / 2, (w, h), several[pid], pid in convergences))
         svg_items.append("</g>")
 
     name = individuals[root_id]["name"]
     info = (
         f"<strong>{escape(name)}</strong> — Dist. max : {max_dist} | Gén. : {len(sorted_gens)} | "
         f'Individus : {len(distances)} | <span class="badge-demo">&amp;jj/mm/aaaa</span>Union sous le couple · '
+        f"{implexe_info(root_id, active_fams)} · "
         "<em>Survolez une fiche ou une union pour isoler ses liens, "
         "cliquez sur une fiche pour voir son plus court chemin</em>"
     )

@@ -11,6 +11,7 @@ Scripts Python qui dessinent des arbres et des graphes de parenté à partir d'u
 
 - `gedcom.py` : lecture du GEDCOM (`parse_gedcom`), dates (`fmt_date`), lignes d'une fiche (`person_lines`), parcours de la parenté (`collect_subgraph`), options et questions à l'écran (`argument_parser`, `ask`, `load_from_args`).
 - `page_html.py` : page HTML autonome autour d'un SVG (`build_page`), avec zoom, recherche, impression et survol.
+- `implexes.py` : pastille, contour, attributs et résumé des implexes, communs aux trois graphes ; le calcul est `find_implexes` dans `gedcom.py`. Les arbres ont le leur, `mark_implexes`.
 - `arbre_genealogique.py` : arbres horizontal et vertical, calculés sans Graphviz.
 - `graphe_relations_graphviz.py` : DOT, puis SVG, PDF et page web par Graphviz.
 - `graphe_relations_html.py` : graphe par génération, calculé sans Graphviz.
@@ -27,7 +28,7 @@ Scripts Python qui dessinent des arbres et des graphes de parenté à partir d'u
 - Un choix absent de la commande est demandé avec `ask` ; sans clavier, la valeur par défaut est prise.
 - Les fichiers générés vont dans `SORTIES` (`sorties/`).
 - `page_html.py` attend `class="node"` et `data-nom` sur chaque individu, et `data-racine` sur la personne de départ.
-- Dans les graphes, le plus court chemin au clic (`HOVER_SCRIPT`) attend aussi `data-pid` et `data-fams` sur chaque individu, et `data-fam` et `data-pids` sur chaque tronçon entre une union et ses membres. Pour les lignées d'un implexe (ELK seulement), il attend `data-implexe` sur l'ancêtre et `data-parents` sur la personne de départ et ses ancêtres.
+- Dans les graphes, le plus court chemin au clic (`HOVER_SCRIPT`) attend aussi `data-pid` et `data-fams` sur chaque individu, et `data-fam` et `data-pids` sur chaque tronçon entre une union et ses membres. Pour les lignées d'un implexe, il attend `data-implexe` sur l'ancêtre et `data-parents` sur la personne de départ et ses ancêtres.
 
 ## Tester
 
