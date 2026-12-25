@@ -275,7 +275,8 @@ def implexe_svg(x: float, size: tuple, count: int, converges: bool) -> str:
 
 
 def person_svg(
-    pid: str, x: float, size: tuple, ind: dict, dist: int, is_cut: bool, fams: list, implexe: str = ""
+    pid: str, x: float, size: tuple, ind: dict, dist: int, is_cut: bool, fams: list, implexe: str = "",
+    attributes: str = "",
 ) -> str:
     """Fiche d'une personne ; x est son centre, dans le repère de sa case."""
     w, h = size
@@ -283,7 +284,7 @@ def person_svg(
     border = SEX_COLORS.get(ind.get("SEX"), "#94a3b8")
     out = [
         f'<g class="node" data-pid="{escape(pid)}" data-nom="{escape(ind["name"])}" data-fams="{escape(",".join(fams))}"'
-        f'{" data-racine" if dist == 0 else ""} style="cursor:pointer">'
+        f'{" data-racine" if dist == 0 else ""}{attributes} style="cursor:pointer">'
         f'<rect x="{x - w / 2:.1f}" y="0" width="{w:.1f}" height="{h:.1f}" rx="6" fill="{fill}" '
         f'stroke="{border}" stroke-width="1.6"/>'
     ]
@@ -455,11 +456,22 @@ def build_graph(
 
     several, convergences = find_implexes(root_id, active_fams)
     marks = {p: implexe_svg(pos[p][0] - left[unit_of[p]], sizes[p], n, p in convergences) for p, n in several.items()}
+    attributes = {p: f' data-implexe="{n}"' for p, n in several.items()}
+    if several:  # filiations suivies au clic pour montrer toutes les lignées
+        parents_of = {}
+        for fid, fam in active_fams.items():
+            for c in fam["children"]:
+                for p in fam["parents"]:
+                    parents_of.setdefault(c, {}).setdefault(p, fid)
+        for c in ancestors_of(root_id, active_fams) | {root_id}:
+            pairs = ",".join(f"{fid}:{p}" for p, fid in parents_of.get(c, {}).items())
+            attributes[c] = attributes.get(c, "") + f' data-parents="{escape(pairs)}"'
     drawn = []
     for u, unit in enumerate(units):
         people = "".join(
             person_svg(
-                p, pos[p][0] - left[u], sizes[p], individuals[p], distances[p], p in cut, fams_of[p], marks.get(p, "")
+                p, pos[p][0] - left[u], sizes[p], individuals[p], distances[p], p in cut, fams_of[p], marks.get(p, ""),
+                attributes.get(p, ""),
             )
             for p in unit
         )
@@ -484,7 +496,8 @@ def render_page(
     if several:
         implexes = (
             f"Implexes : {len(several)} ancêtres à plusieurs lignées (×2, ×3…), "
-            f"dont {len(convergences)} où elles se rejoignent (contour orange)"
+            f"dont {len(convergences)} où elles se rejoignent (contour orange) ; "
+            "cliquez sur l'un d'eux pour voir toutes ses lignées"
         )
     info = (
         f"<strong>{escape(name)}</strong> — {kind} | Dist. max : {max_dist} | Individus : {len(distances)} | "

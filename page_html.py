@@ -166,7 +166,7 @@ HOVER_STYLE = """
   .trace { display: none; fill: none; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
   .trace.chemin { display: inline; }
   .trace.chemin, .rel-line.chemin path, .rel-line.chemin polygon,
-  .node.chemin rect, .node.chemin path { stroke: #16a34a; stroke-width: 3.2; }
+  .node.chemin rect, .node.chemin path { stroke: var(--lignee, #16a34a); stroke-width: 3.2; }
   .rel-line.chemin polygon { fill: #16a34a; }
 """
 
@@ -174,6 +174,8 @@ HOVER_STYLE = """
 # liens .rel-line[data-fam] (et .rel-halo[data-fam] pour leur contour).
 # Plus courts chemins au clic : individus .node[data-pid][data-fams] ; chaque tronçon [data-fam][data-pids] relie une
 # union aux membres cités. Un tronçon de classe "trace" est invisible tant qu'il n'est pas sur un chemin.
+# Implexes, facultatif : au clic sur .node[data-implexe], toutes les lignées depuis la personne de départ. Celle-ci et
+# ses ancêtres portent alors data-parents : « famille:parent,famille:parent ».
 HOVER_SCRIPT = """
 (() => {
   const lines = Array.from(document.querySelectorAll('.rel-line'));
@@ -208,8 +210,81 @@ HOVER_SCRIPT = """
   function effacerChemin() {
     choisi = null;
     texteChemin.textContent = '';
-    [...nodes, ...troncons].forEach(el => el.classList.remove('chemin'));
+    [...nodes, ...troncons].forEach(el => {
+      el.classList.remove('chemin');
+      el.style.removeProperty('--lignee');
+    });
     highlightFams(null);
+  }
+
+  // Met en couleur des personnes, des unions et des étapes « famille,personne » ; le reste est estompé.
+  // couleur(clés) donne la couleur d'une fiche ou d'un tronçon, ou undefined pour le vert habituel.
+  function surligner(personnes, unions, etapes, couleur = () => undefined) {
+    const marquer = (el, cles) => {
+      el.classList.add('chemin');
+      const c = couleur(cles);
+      if (c) el.style.setProperty('--lignee', c);
+    };
+    nodes.forEach(n => {
+      const oui = personnes.has(n.dataset.pid);
+      n.classList.toggle('dimmed', !oui);
+      if (oui) marquer(n, [n.dataset.pid]);
+    });
+    [...lines, ...halos].forEach(el => el.classList.add('dimmed'));
+    badges.forEach(el => el.classList.toggle('dimmed', !unions.has(el.dataset.fam)));
+    troncons.forEach(el => {
+      const cles = liste(el.dataset.pids).map(p => `${el.dataset.fam},${p}`).filter(c => etapes.has(c));
+      if (!cles.length) return;
+      marquer(el, cles);
+      el.classList.remove('dimmed');
+    });
+  }
+
+  // Liens de filiation parmi les ancêtres : parent -> [[enfant, famille]]
+  const enfantsDe = new Map();
+  nodes.forEach(n => liste(n.dataset.parents).forEach(lien => {
+    const [f, p] = lien.split(':');
+    if (!enfantsDe.has(p)) enfantsDe.set(p, []);
+    enfantsDe.get(p).push([n.dataset.pid, f]);
+  }));
+  const COULEURS_LIGNEES = ['#2563eb', '#c026d3', '#a16207', '#0891b2', '#7c3aed', '#be123c'];
+
+  // Toutes les lignées, même de longueurs différentes. Chacune a sa couleur, les parties communes restent en vert ;
+  // au-delà du nombre de couleurs, les lignées ne sont plus énumérées et tout est en vert.
+  function montrerLignees(noeud) {
+    effacerChemin();
+    choisi = noeud;
+    const but = noeud.dataset.pid, depart = racine.dataset.pid, total = Number(noeud.dataset.implexe);
+    const personnes = new Set([but]), unions = new Set(), etapes = new Set();
+    for (const p of personnes) {  // les personnes ajoutées en cours de route sont parcourues aussi
+      for (const [c, f] of enfantsDe.get(p) || []) {
+        personnes.add(c);
+        unions.add(f);
+        etapes.add(`${f},${p}`).add(`${f},${c}`);
+      }
+    }
+    texteChemin.textContent = `${noeud.dataset.nom} : ${total} lignées`;
+    if (total > COULEURS_LIGNEES.length) {
+      surligner(personnes, unions, etapes);
+      return;
+    }
+    const lignees = [];  // pour chacune : ses clés (personnes et étapes) et sa longueur
+    const descendre = (p, cles, longueur) => {
+      if (p === depart) { lignees.push({ cles: new Set([...cles, p]), longueur }); return; }
+      for (const [c, f] of enfantsDe.get(p) || []) descendre(c, [...cles, p, `${f},${p}`, `${f},${c}`], longueur + 1);
+    };
+    descendre(but, [], 0);
+    lignees.sort((a, b) => a.longueur - b.longueur);
+    surligner(personnes, unions, etapes, cles => {
+      const passent = lignees.flatMap((l, i) => cles.some(c => l.cles.has(c)) ? [i] : []);
+      return passent.length === 1 ? COULEURS_LIGNEES[passent[0]] : undefined;
+    });
+    lignees.forEach((l, i) => {
+      const legende = document.createElement('span');
+      legende.style.color = COULEURS_LIGNEES[i];
+      legende.textContent = ` ● ${l.longueur} générations`;
+      texteChemin.appendChild(legende);
+    });
   }
 
   function montrerChemin(noeud) {
@@ -238,18 +313,7 @@ HOVER_SCRIPT = """
       }
       suivants.forEach(q => nombre.set(q, (nombre.get(q) || 0) + nombre.get(p)));
     }
-    nodes.forEach(n => {
-      const oui = surChemin(n.dataset.pid);
-      n.classList.toggle('chemin', oui);
-      n.classList.toggle('dimmed', !oui);
-    });
-    [...lines, ...halos].forEach(el => el.classList.add('dimmed'));
-    badges.forEach(el => el.classList.toggle('dimmed', !unions.has(el.dataset.fam)));
-    troncons.forEach(el => {
-      if (!liste(el.dataset.pids).some(p => etapes.has(`${el.dataset.fam},${p}`))) return;
-      el.classList.add('chemin');
-      el.classList.remove('dimmed');
-    });
+    surligner(new Set([...aller.keys()].filter(surChemin)), unions, etapes);
     const n = nombre.get(but);
     texteChemin.textContent =
       `${noeud.dataset.nom} : ${total} lien${total > 1 ? 's' : ''}${n > 1 ? `, ${n} chemins` : ''}`;
@@ -262,7 +326,7 @@ HOVER_SCRIPT = """
   arbre.addEventListener('click', e => {
     if (appui && Math.hypot(e.clientX - appui[0], e.clientY - appui[1]) >= 4) return;
     const noeud = e.target.closest('.node');
-    if (noeud && noeud !== choisi) montrerChemin(noeud);
+    if (noeud && noeud !== choisi) (racine && noeud.dataset.implexe ? montrerLignees : montrerChemin)(noeud);
     else if (choisi) effacerChemin();
   });
   addEventListener('keydown', e => { if (e.key === 'Escape' && choisi) effacerChemin(); });
