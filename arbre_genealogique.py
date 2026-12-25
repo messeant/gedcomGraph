@@ -232,14 +232,24 @@ def union_label(node: dict) -> str:
     return f"&{node['marriage']}" if node.get("marriage") else ""
 
 
+def align_generations(root: dict) -> None:
+    """Donne à chaque case "row_h", la hauteur de la plus haute case de sa génération, pour aligner les traits."""
+    row = [root]
+    while row:
+        row_h = max(node["h"] for node in row)
+        for node in row:
+            node["row_h"] = row_h
+        row = [k for node in row for k in node["children"]]
+
+
 def layout_tree(node: dict, gap_x: int = 6, gap_y: int = 32):
     """Place les enfants au plus près les uns des autres en emboîtant les branches.
 
-    Chaque enfant reçoit "dx", son décalage horizontal par rapport à son parent.
+    Chaque enfant reçoit "dx", son décalage horizontal par rapport à son parent. align_generations doit être passé avant.
     Retourne les zones occupées (x0, x1, y0, y1), relatives au centre haut du nœud.
     """
     half = max((text_width(t, r) for t, r in node["lines"]), default=0) / 2
-    h = node["h"]
+    h = node["row_h"]
     zones = [(-half, half, 0, h)]
     kids = node["children"]
     if not kids:
@@ -282,6 +292,9 @@ def render_svg(
 
     Avec les deux, la personne est écrite par down et up doit être passé par without_person.
     """
+    for half in (up, down):
+        if half:
+            align_generations(half)
     up_zones = layout_tree(up, gap_x, gap_y) if up else []
     down_zones = layout_tree(down, gap_x, gap_y) if down else []
     min_x = min(z[0] for z in up_zones + down_zones)
@@ -301,11 +314,11 @@ def render_svg(
         def draw(node, cx, y):
             top = flip(y + node["h"]) if ascending else flip(y)
             shapes.append(draw_texts(node, cx, top + 11, 13, 9.5, "middle", node is main_root))
-            bottom = y + node["h"]
             kids = node["children"]
             if not kids:
                 return
-            mid_y = bottom + gap_y / 2
+            bottom = y + node["h"]  # le trait part du texte, jusqu'au niveau commun à la génération
+            mid_y = y + node["row_h"] + gap_y / 2
             shapes.append(f'<line x1="{cx}" y1="{flip(bottom)}" x2="{cx}" y2="{flip(mid_y)}" stroke="#64748b" stroke-width="1"/>')
 
             centers = []
