@@ -16,6 +16,7 @@ STYLE = """
                             background: #fff; color: inherit; }
   .bar button { cursor: pointer; }
   .bar button:hover { background: #e2e8f0; }
+  .bar button:disabled { opacity: 0.4; cursor: default; background: #fff; }
   .bar input { width: 170px; }
   #compteur { min-width: 70px; color: #475569; }
   .trouve { fill: none; stroke: #f59e0b; stroke-width: 2; pointer-events: none; }
@@ -33,6 +34,7 @@ SCRIPT = """
   const svg = document.getElementById('arbre');
   const champ = document.getElementById('recherche');
   const compteur = document.getElementById('compteur');
+  const precedent = document.getElementById('precedent'), suivant = document.getElementById('suivant');
   const W = Number(svg.dataset.largeur), H = Number(svg.dataset.hauteur);
   const HAUT = 60;  // place réservée à la barre d'outils, en pixels
   let x = 0, y = 0, z = 1;  // coin haut gauche visible et niveau de zoom
@@ -125,8 +127,9 @@ SCRIPT = """
     resultats = [];
     const mots = simplifier(champ.value).split(/\\s+/).filter(Boolean);
     compteur.textContent = '';
+    if (mots.length) resultats = noeuds.filter(n => mots.every(m => n.nom.includes(m))).map(n => n.el);
+    precedent.disabled = suivant.disabled = resultats.length < 2;
     if (!mots.length) return;
-    resultats = noeuds.filter(n => mots.every(m => n.nom.includes(m))).map(n => n.el);
     if (!resultats.length) { compteur.textContent = 'Aucun résultat'; return; }
     cadres = resultats.map(el => {
       const b = rectangle(el), r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -138,6 +141,8 @@ SCRIPT = """
     montrer(0);
   }
   champ.addEventListener('input', chercher);
+  precedent.onclick = () => montrer(courant - 1);
+  suivant.onclick = () => montrer(courant + 1);
   champ.addEventListener('keydown', e => {
     if (e.key === 'Enter' && resultats.length) montrer(courant + (e.shiftKey ? -1 : 1));
     if (e.key === 'Escape') { champ.value = ''; chercher(); }
@@ -236,6 +241,8 @@ def build_page(
 <body>
 <div class="bar">
   <input id="recherche" type="search" placeholder="Rechercher une personne" aria-label="Rechercher une personne">
+  <button id="precedent" type="button" title="Résultat précédent (Maj + Entrée)" aria-label="Résultat précédent" disabled>‹</button>
+  <button id="suivant" type="button" title="Résultat suivant (Entrée)" aria-label="Résultat suivant" disabled>›</button>
   <span id="compteur" aria-live="polite"></span>
   <button id="moins" type="button" title="Zoom arrière" aria-label="Zoom arrière">−</button>
   <button id="plus" type="button" title="Zoom avant" aria-label="Zoom avant">+</button>

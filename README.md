@@ -80,7 +80,7 @@ Dans les unions, l'homme est à gauche (au-dessus dans l'arbre vertical) pour to
 - **`…` :** la famille continue au-delà de ce qui est affiché.
 - **Graphes Graphviz et ELK :** le fond indique la distance à la personne de départ (gris : elle-même, bleu : 1, vert : 2, crème : 3, blanc : au-delà) ; la bordure est bleue pour un homme, rose pour une femme, grise si le sexe est inconnu.
 
-Les pages HTML permettent de zoomer, de se déplacer, de rechercher une personne et d'imprimer. Dans les graphes, survoler une fiche ou une union isole ses liens.
+Les pages HTML permettent de zoomer, de se déplacer, de rechercher une personne et d'imprimer. Les boutons ‹ et › (ou Maj + Entrée et Entrée) passent d'un résultat de recherche à l'autre. Dans les graphes, survoler une fiche ou une union isole ses liens.
 
 ## Bibliothèque incluse
 
