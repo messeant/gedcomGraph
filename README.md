@@ -8,6 +8,16 @@ Scripts Python qui dessinent des arbres généalogiques et des graphes de parent
 - **Graphviz**, seulement pour `graphe_relations_graphviz.py`. Le script utilise en priorité un dossier `Graphviz-*` placé dans le projet (il doit contenir `bin/dot.exe`), sinon le `dot` installé sur l'ordinateur.
 - Placez votre fichier GEDCOM dans le dossier du projet sous le nom `arbre.ged`, ou indiquez-le avec `--fichier`.
 
+### Essayer avec le fichier d'exemple
+
+`arbre.ged.exemple` contient une famille entièrement fictive de 577 personnes, de 1540 à 2023. Il réunit les cas gérés par les scripts : implexes, remariages, adoptions, jumeaux, dates incomplètes ou républicaines, noms particuliers. Les fiches `I900` à `I912` contiennent des erreurs volontaires (liens cassés, boucle, dates impossibles).
+
+```
+python graphe_relations_elk.py --fichier arbre.ged.exemple --personne I1
+```
+
+Ce lancement remplace les dessins du même nom déjà présents dans `sorties/`.
+
 ## Les quatre scripts
 
 | Script | Ce qu'il dessine | Fichiers créés dans `sorties/` |
@@ -77,6 +87,7 @@ Dans les unions, l'homme est à gauche (au-dessus dans l'arbre vertical) pour to
 ## Lire les dessins
 
 - **Dates :** `°` naissance, `†` décès, `&` union, `~` environ, `<` avant, `>` après, `..` entre deux dates. Une date du calendrier républicain est convertie, avec l'originale entre parenthèses : `04/07/1803 (15 mess. an 11)`.
+- **Plusieurs noms ou dates :** si une fiche donne plusieurs noms, naissances ou décès, ou une union plusieurs dates de mariage, le premier renseigné est affiché.
 - **`…` :** la famille continue au-delà de ce qui est affiché.
 - **Graphes Graphviz et ELK :** le fond indique la distance à la personne de départ (gris : elle-même, bleu : 1, vert : 2, crème : 3, blanc : au-delà) ; la bordure est bleue pour un homme, rose pour une femme, grise si le sexe est inconnu.
 
