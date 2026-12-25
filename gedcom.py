@@ -172,7 +172,11 @@ def person_lines(ind: dict):
 
 
 def parse_gedcom(path: str):
-    """Lit un fichier GEDCOM et retourne (individuals, families)."""
+    """Lit un fichier GEDCOM et retourne (individuals, families).
+
+    Si un nom ou un événement est donné plusieurs fois, le premier renseigné est gardé : la norme place le préféré
+    en tête.
+    """
     individuals, families = {}, {}
     cur = rec = ev = None
     with open(path, encoding="utf-8-sig", errors="replace") as f:
@@ -204,6 +208,8 @@ def parse_gedcom(path: str):
                 ev = None
                 if rec == "INDI":
                     if tag == "NAME":
+                        if individuals[cur]["nom"] not in ("", "?"):
+                            continue
                         prenoms, nom = parse_gedcom_name(val)
                         individuals[cur]["prenoms"] = prenoms
                         individuals[cur]["nom"] = nom
@@ -222,10 +228,8 @@ def parse_gedcom(path: str):
                     elif tag == "MARR":
                         ev = "MARR"
             elif lvl == 2 and cur and tag == "DATE" and ev:
-                if rec == "INDI":
-                    individuals[cur][ev] = fmt_date(val)
-                elif rec == "FAM":
-                    families[cur][ev] = fmt_date(val)
+                record = individuals[cur] if rec == "INDI" else families[cur]
+                record[ev] = record[ev] or fmt_date(val)
     return individuals, families
 
 
