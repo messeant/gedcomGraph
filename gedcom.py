@@ -315,6 +315,39 @@ def ancestors_of(root_id: str, active_fams: dict) -> set:
     return found
 
 
+def find_implexes(root_id: str, active_fams: dict) -> tuple:
+    """Ancêtres affichés auxquels la personne remonte par plusieurs lignées.
+
+    Retourne ({ancêtre: nombre de lignées}, convergences) ; les convergences sont ceux où des lignées se rejoignent,
+    par deux enfants différents. Leurs propres ancêtres ont aussi plusieurs lignées, sans être des convergences.
+    """
+    line = ancestors_of(root_id, active_fams) | {root_id}
+    parents_of = {pid: set() for pid in line}
+    children_of = {pid: set() for pid in line}
+    for fam in active_fams.values():
+        for c in line.intersection(fam["children"]):
+            for p in fam["parents"]:
+                parents_of[c].add(p)
+                children_of[p].add(c)
+
+    # Une personne n'est traitée qu'après tous ses enfants ; une boucle dans les données est donc laissée de côté
+    counts = {pid: 0 for pid in line}
+    counts[root_id] = 1
+    waiting = {pid: len(kids) for pid, kids in children_of.items()}
+    todo = [root_id] if not waiting[root_id] else []
+    done = set()
+    while todo:
+        cur = todo.pop()
+        done.add(cur)
+        for p in parents_of[cur]:
+            counts[p] += counts[cur]
+            waiting[p] -= 1
+            if not waiting[p]:
+                todo.append(p)
+    several = {pid: counts[pid] for pid in done if counts[pid] > 1}
+    return several, {pid for pid in several if len(children_of[pid]) > 1}
+
+
 # ---------------------------------------------------------------------------
 # Ligne de commande
 # ---------------------------------------------------------------------------

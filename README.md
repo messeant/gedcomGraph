@@ -82,6 +82,8 @@ Dans les unions, l'homme est à gauche (au-dessus dans l'arbre vertical) pour to
 
 Les pages HTML permettent de zoomer, de se déplacer, de rechercher une personne et d'imprimer. Les boutons ‹ et › (ou Maj + Entrée et Entrée) passent d'un résultat de recherche à l'autre. Dans les graphes, survoler une fiche ou une union isole ses liens.
 
+**Implexes :** dans `graphe_relations_elk.py`, une pastille « ×2 », « ×3 »… indique le nombre de lignées par lesquelles la personne de départ descend d'un ancêtre. Un contour orange épais entoure ceux où ces lignées se rejoignent, par exemple les grands-parents communs de deux cousins mariés ; leurs propres ancêtres n'ont que la pastille. Seuls les ancêtres affichés sont pris en compte : augmentez `--distance` pour voir les implexes plus lointains.
+
 **Plus court chemin :** dans les trois graphes, cliquer sur une fiche met en vert le plus court chemin entre elle et la personne de départ, ou tous les chemins s'il y en a plusieurs de même longueur. Le nombre de liens s'affiche dans la barre. Seules les personnes affichées sont prises en compte. Pour l'effacer : Échap, un clic dans le vide ou un second clic sur la fiche.
 
 ## Bibliothèque incluse

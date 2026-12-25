@@ -4,8 +4,8 @@ from html import escape
 
 from arbre_genealogique import text_width
 from gedcom import (
-    PROJET, SORTIES, ancestors_of, argument_parser, ask, birth_key, collect_subgraph, distance_valide, load_from_args,
-    men_first, person_lines,
+    PROJET, SORTIES, ancestors_of, argument_parser, ask, birth_key, collect_subgraph, distance_valide, find_implexes,
+    load_from_args, men_first, person_lines,
 )
 from graphe_relations_graphviz import (
     DIST_COLORS, RELATION_LABELS, RELATIONS, SEX_COLORS, UNION_BORDER, UNION_FILL, UNION_TEXT, cut_people, oui_non,
@@ -22,6 +22,7 @@ COUPLE_GAP = 10  # entre deux conjoints
 BADGE_H = 15
 LEVEL_H = BADGE_H + 6  # entre deux unions superposées d'une même personne
 FAMILY_COLORS = ["#475569", "#0f766e", "#7c3aed", "#b45309", "#1d4ed8", "#be123c"]
+IMPLEXE_COLOR = "#ea580c"
 
 ELK_OPTIONS = {
     "elk.algorithm": "layered",
@@ -248,7 +249,34 @@ def order_units(
     return [units[u] for u in order]
 
 
-def person_svg(pid: str, x: float, size: tuple, ind: dict, dist: int, is_cut: bool, fams: list) -> str:
+def implexe_svg(x: float, size: tuple, count: int, converges: bool) -> str:
+    """Pastille « ×2 » au coin d'une fiche, avec un contour épais si les lignées se rejoignent à cette personne.
+
+    Les couleurs sont dans "style" pour rester visibles quand la fiche est sur un plus court chemin.
+    """
+    w, h = size
+    out = ""
+    if converges:
+        out = (
+            f'<rect x="{x - w / 2 - 2.5:.1f}" y="-2.5" width="{w + 5:.1f}" height="{h + 5:.1f}" rx="8" '
+            f'style="fill:none;stroke:{IMPLEXE_COLOR};stroke-width:3"/>'
+        )
+    text = f"×{count}"
+    width = 7 + 5 * len(text)
+    left = x + w / 2 + 5 - width
+    fill, color = (IMPLEXE_COLOR, "#ffffff") if converges else ("#ffffff", "#c2410c")
+    return out + (
+        f'<g><title>{count} lignées mènent à cette personne</title>'
+        f'<rect x="{left:.1f}" y="-8" width="{width}" height="11" rx="5.5" '
+        f'style="fill:{fill};stroke:{IMPLEXE_COLOR};stroke-width:1"/>'
+        f'<text x="{left + width / 2:.1f}" y="0.6" text-anchor="middle" font-size="8" font-weight="700" '
+        f'fill="{color}" font-family="system-ui, sans-serif">{text}</text></g>'
+    )
+
+
+def person_svg(
+    pid: str, x: float, size: tuple, ind: dict, dist: int, is_cut: bool, fams: list, implexe: str = ""
+) -> str:
     """Fiche d'une personne ; x est son centre, dans le repère de sa case."""
     w, h = size
     fill = DIST_COLORS.get(dist, "#ffffff")
@@ -267,7 +295,7 @@ def person_svg(pid: str, x: float, size: tuple, ind: dict, dist: int, is_cut: bo
             f'<text x="{x:.1f}" y="{11 + i * LINE_H:.1f}" text-anchor="middle" font-size="{size_pt}" '
             f'font-weight="{weight}" fill="{color}" font-family="system-ui, sans-serif">{escape(txt)}</text>'
         )
-    return "".join(out) + "</g>"
+    return "".join(out) + implexe + "</g>"
 
 
 def trace_svg(fid: str, pids: list, d: str) -> str:
@@ -425,10 +453,15 @@ def build_graph(
         for c in kids:
             link(source, top_port(c), fid, colors[fid], c)
 
+    several, convergences = find_implexes(root_id, active_fams)
+    marks = {p: implexe_svg(pos[p][0] - left[unit_of[p]], sizes[p], n, p in convergences) for p, n in several.items()}
     drawn = []
     for u, unit in enumerate(units):
         people = "".join(
-            person_svg(p, pos[p][0] - left[u], sizes[p], individuals[p], distances[p], p in cut, fams_of[p]) for p in unit
+            person_svg(
+                p, pos[p][0] - left[u], sizes[p], individuals[p], distances[p], p in cut, fams_of[p], marks.get(p, "")
+            )
+            for p in unit
         )
         drawn.append(f'<g id="case{u}">{"".join(shapes[u])}{people}</g>')
     extra_nodes.sort(key=lambda item: item[0])
@@ -446,9 +479,17 @@ def render_page(
 ) -> str:
     data, shapes = build_graph(root_id, individuals, distances, generations, active_fams, cut, ascending)
     name = individuals[root_id]["name"]
+    several, convergences = find_implexes(root_id, active_fams)
+    implexes = "Implexes : aucun affiché"
+    if several:
+        implexes = (
+            f"Implexes : {len(several)} ancêtres à plusieurs lignées (×2, ×3…), "
+            f"dont {len(convergences)} où elles se rejoignent (contour orange)"
+        )
     info = (
         f"<strong>{escape(name)}</strong> — {kind} | Dist. max : {max_dist} | Individus : {len(distances)} | "
         "Bordure bleue : homme, rose : femme | … : famille non affichée | "
+        f"{implexes} | "
         "<em>Survolez une fiche ou une union pour isoler ses liens, "
         "cliquez sur une fiche pour voir son plus court chemin</em>"
     )
