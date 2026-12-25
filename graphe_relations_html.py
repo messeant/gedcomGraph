@@ -409,6 +409,10 @@ def render_family_tree_html(
             f'stroke="{color}" stroke-width="{width:.1f}" stroke-linecap="round"{dash_attr}/>'
         )
 
+    def add_trace(fid_esc, pid, path_d):
+        """Tronçon entre une union et un de ses membres, visible seulement sur un plus court chemin."""
+        traces.append(f'<path class="trace" data-fam="{fid_esc}" data-pids="{escape(pid)}" d="{path_d}"/>')
+
     # Palette légère pour mieux distinguer les familles qui se croisent
     fam_palette = ["#475569", "#0f766e", "#7c3aed", "#b45309", "#1d4ed8", "#be123c"]
 
@@ -419,7 +423,7 @@ def render_family_tree_html(
         fids.sort(key=lambda f: unions[f].get("badge_x", unions[f].get("stem_x")))
         lanes.update({fid: k % 5 for k, fid in enumerate(fids)})
 
-    badges = []  # dessinées après tous les traits
+    badges, traces = [], []  # dessinés après tous les traits
     for fam_idx, (fid, fam) in enumerate(active_fams.items()):
         fid_esc = escape(fid)
         parents = fam["parents"]
@@ -445,6 +449,11 @@ def render_family_tree_html(
                 f'<path class="rel-line" data-fam="{fid_esc}" d="{path_d}" fill="none" stroke="#dc2626" stroke-width="1.6" stroke-linejoin="round"/>'
             )
 
+            for p in (p1, p2):
+                add_trace(
+                    fid_esc, p, f"M{plan['legs'][p]:.1f} {pos[p][1] + sizes[p][1] / 2:.1f}V{line_y:.1f}H{badge_x:.1f}"
+                )
+
             badges.append(
                 f'<g class="union-badge" data-fam="{fid_esc}" style="cursor:pointer">'
                 f'<rect x="{badge_x - badge_w/2:.1f}" y="{badge_y:.1f}" width="{badge_w:.1f}" height="{union_badge_h}" rx="4" '
@@ -464,7 +473,7 @@ def render_family_tree_html(
             for cid in children:
                 cx_c, cy_c = pos[cid]
                 top_c = cy_c - sizes[cid][1] / 2
-                child_pts.append((cx_c, top_c))
+                child_pts.append((cx_c, top_c, cid))
             child_pts.sort(key=lambda t: t[0])
 
             min_cx, max_cx = child_pts[0][0], child_pts[-1][0]
@@ -482,10 +491,13 @@ def render_family_tree_html(
 
             if bar_right - bar_left > 0.5:
                 add_halo_line(bar_left, bus_y, bar_right, bus_y, link_color, 1.35, fid_esc)
-            for cx_c, top_c in child_pts:
+            # Sans parents affichés, les tronçons se rejoignent au milieu de la barre
+            start = f"M{anchor_x:.1f} {anchor_y:.1f}V" if anchor_x is not None else f"M{(min_cx + max_cx) / 2:.1f} "
+            for cx_c, top_c, cid in child_pts:
                 add_halo_line(cx_c, bus_y, cx_c, top_c, link_color, 1.35, fid_esc)
+                add_trace(fid_esc, cid, f"{start}{bus_y:.1f}H{cx_c:.1f}V{top_c:.1f}")
 
-    svg_items.extend(badges)
+    svg_items.extend(traces + badges)
 
     # Boîtes individus
     role_style = {
@@ -527,7 +539,8 @@ def render_family_tree_html(
     info = (
         f"<strong>{escape(name)}</strong> — Dist. max : {max_dist} | Gén. : {len(sorted_gens)} | "
         f'Individus : {len(distances)} | <span class="badge-demo">&amp;jj/mm/aaaa</span>Union sous le couple · '
-        "<em>Survolez une fiche ou une union pour isoler ses liens</em>"
+        "<em>Survolez une fiche ou une union pour isoler ses liens, "
+        "cliquez sur une fiche pour voir son plus court chemin</em>"
     )
     return build_page(
         f"Arbre des relations — {name} (distance {max_dist})",

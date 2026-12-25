@@ -82,6 +82,8 @@ Dans les unions, l'homme est à gauche (au-dessus dans l'arbre vertical) pour to
 
 Les pages HTML permettent de zoomer, de se déplacer, de rechercher une personne et d'imprimer. Les boutons ‹ et › (ou Maj + Entrée et Entrée) passent d'un résultat de recherche à l'autre. Dans les graphes, survoler une fiche ou une union isole ses liens.
 
+**Plus court chemin :** dans les trois graphes, cliquer sur une fiche met en vert le plus court chemin entre elle et la personne de départ, ou tous les chemins s'il y en a plusieurs de même longueur. Le nombre de liens s'affiche dans la barre. Seules les personnes affichées sont prises en compte. Pour l'effacer : Échap, un clic dans le vide ou un second clic sur la fiche.
+
 ## Bibliothèque incluse
 
 `elkjs/` contient [elkjs](https://github.com/kieler/elkjs) 0.12.2, sous licence EPL-2.0 (voir `elkjs/LICENSE.md`).

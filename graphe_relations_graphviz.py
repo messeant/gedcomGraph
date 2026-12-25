@@ -316,8 +316,10 @@ def render_svg_page(
         """Remplace le <title> technique de Graphviz par les attributs qu'attend la page."""
         kind, title = m.group(1), unescape(m.group(2))
         if kind == "edge":
-            fid = next((unions[end] for end in title.split("->") if end in unions), "")
-            return f'<g class="rel-line" data-fam="{escape(fid)}">'
+            ends = title.split("->")
+            fid = next((unions[end] for end in ends if end in unions), "")
+            pid = next((people[end] for end in ends if end in people), "")
+            return f'<g class="rel-line" data-fam="{escape(fid)}" data-pids="{escape(pid)}">'
         if title in unions:
             return f'<g class="union-badge" data-fam="{escape(unions[title])}" style="cursor:pointer">'
         if title not in people:  # libellé de génération
@@ -325,7 +327,7 @@ def render_svg_page(
         pid = people[title]
         root_attr = " data-racine" if pid == root_id else ""
         return (
-            f'<g class="node" data-nom="{escape(individuals[pid]["name"])}" '
+            f'<g class="node" data-pid="{escape(pid)}" data-nom="{escape(individuals[pid]["name"])}" '
             f'data-fams="{escape(",".join(fams_of[pid]))}"{root_attr} style="cursor:pointer">'
         )
 
@@ -338,7 +340,8 @@ def render_svg_page(
     info = (
         f"<strong>{escape(name)}</strong> — {kind} | Dist. max : {max_dist} | Individus : {len(distances)} | "
         "Bordure bleue : homme, rose : femme | … : famille non affichée | "
-        "<em>Survolez une fiche ou une union pour isoler ses liens</em>"
+        "<em>Survolez une fiche ou une union pour isoler ses liens, "
+        "cliquez sur une fiche pour voir son plus court chemin</em>"
     )
     return build_page(
         f"Graphe des relations — {name} (distance {max_dist})",

@@ -27,6 +27,7 @@ Scripts Python qui dessinent des arbres et des graphes de parenté à partir d'u
 - Un choix absent de la commande est demandé avec `ask` ; sans clavier, la valeur par défaut est prise.
 - Les fichiers générés vont dans `SORTIES` (`sorties/`).
 - `page_html.py` attend `class="node"` et `data-nom` sur chaque individu, et `data-racine` sur la personne de départ.
+- Dans les graphes, le plus court chemin au clic (`HOVER_SCRIPT`) attend aussi `data-pid` et `data-fams` sur chaque individu, et `data-fam` et `data-pids` sur chaque tronçon entre une union et ses membres.
 
 ## Tester
 

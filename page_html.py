@@ -162,10 +162,18 @@ HOVER_STYLE = """
   .dimmed { opacity: 0.16; }
   .active-line, .active-line path { stroke-width: 2.6 !important; opacity: 1 !important; }
   .node, .union-badge, .rel-line, .rel-halo { transition: opacity 0.15s ease; }
+  #chemin { font-weight: 600; color: #15803d; }
+  .trace { display: none; fill: none; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+  .trace.chemin { display: inline; }
+  .trace.chemin, .rel-line.chemin path, .rel-line.chemin polygon,
+  .node.chemin rect, .node.chemin path { stroke: #16a34a; stroke-width: 3.2; }
+  .rel-line.chemin polygon { fill: #16a34a; }
 """
 
 # Surbrillance des liens au survol : individus .node[data-fams], unions .union-badge[data-fam],
-# liens .rel-line[data-fam] (et .rel-halo[data-fam] pour leur contour)
+# liens .rel-line[data-fam] (et .rel-halo[data-fam] pour leur contour).
+# Plus courts chemins au clic : individus .node[data-pid][data-fams] ; chaque tronçon [data-fam][data-pids] relie une
+# union aux membres cités. Un tronçon de classe "trace" est invisible tant qu'il n'est pas sur un chemin.
 HOVER_SCRIPT = """
 (() => {
   const lines = Array.from(document.querySelectorAll('.rel-line'));
@@ -173,7 +181,94 @@ HOVER_SCRIPT = """
   const badges = Array.from(document.querySelectorAll('.union-badge'));
   const nodes = Array.from(document.querySelectorAll('.node'));
 
+  const troncons = Array.from(document.querySelectorAll('[data-fam][data-pids]'));
+  const texteChemin = document.getElementById('chemin');
+  const racine = document.querySelector('.node[data-racine]');
+  const liste = texte => (texte || '').split(',').filter(Boolean);
+  let choisi = null;  // personne dont le chemin est affiché ; le survol est alors suspendu
+
+  const famillesDe = new Map(nodes.map(n => [n.dataset.pid, liste(n.dataset.fams)]));
+  const membres = new Map();
+  famillesDe.forEach((fams, pid) => fams.forEach(f => {
+    if (!membres.has(f)) membres.set(f, []);
+    membres.get(f).push(pid);
+  }));
+
+  // Nombre de liens depuis une personne : deux membres d'une même famille sont à 1 lien
+  function distancesDepuis(pid) {
+    const dist = new Map([[pid, 0]]);
+    for (const p of dist.keys()) {  // les personnes ajoutées en cours de route sont parcourues aussi
+      for (const f of famillesDe.get(p)) {
+        for (const q of membres.get(f)) if (!dist.has(q)) dist.set(q, dist.get(p) + 1);
+      }
+    }
+    return dist;
+  }
+
+  function effacerChemin() {
+    choisi = null;
+    texteChemin.textContent = '';
+    [...nodes, ...troncons].forEach(el => el.classList.remove('chemin'));
+    highlightFams(null);
+  }
+
+  function montrerChemin(noeud) {
+    effacerChemin();
+    if (!racine || noeud === racine) return;
+    choisi = noeud;
+    const but = noeud.dataset.pid, depart = racine.dataset.pid;
+    const aller = distancesDepuis(depart), retour = distancesDepuis(but), total = aller.get(but);
+    if (total === undefined) {
+      texteChemin.textContent = `${noeud.dataset.nom} : aucun chemin affiché`;
+      return;
+    }
+    const surChemin = p => aller.get(p) + retour.get(p) === total;
+    const etapes = new Set(), unions = new Set();  // étapes : « famille,personne »
+    const nombre = new Map([[depart, 1]]);  // nombre de chemins jusqu'à chaque personne
+    for (const [p, d] of aller) {  // de la plus proche à la plus éloignée
+      if (!surChemin(p)) continue;
+      const suivants = new Set();
+      for (const f of famillesDe.get(p)) {
+        for (const q of membres.get(f)) {
+          if (aller.get(q) !== d + 1 || !surChemin(q)) continue;
+          suivants.add(q);
+          unions.add(f);
+          etapes.add(`${f},${p}`).add(`${f},${q}`);
+        }
+      }
+      suivants.forEach(q => nombre.set(q, (nombre.get(q) || 0) + nombre.get(p)));
+    }
+    nodes.forEach(n => {
+      const oui = surChemin(n.dataset.pid);
+      n.classList.toggle('chemin', oui);
+      n.classList.toggle('dimmed', !oui);
+    });
+    [...lines, ...halos].forEach(el => el.classList.add('dimmed'));
+    badges.forEach(el => el.classList.toggle('dimmed', !unions.has(el.dataset.fam)));
+    troncons.forEach(el => {
+      if (!liste(el.dataset.pids).some(p => etapes.has(`${el.dataset.fam},${p}`))) return;
+      el.classList.add('chemin');
+      el.classList.remove('dimmed');
+    });
+    const n = nombre.get(but);
+    texteChemin.textContent =
+      `${noeud.dataset.nom} : ${total} lien${total > 1 ? 's' : ''}${n > 1 ? `, ${n} chemins` : ''}`;
+  }
+
+  // Un clic qui termine un déplacement de l'arbre ne compte pas
+  const arbre = document.getElementById('arbre');
+  let appui = null;
+  arbre.addEventListener('pointerdown', e => { appui = [e.clientX, e.clientY]; });
+  arbre.addEventListener('click', e => {
+    if (appui && Math.hypot(e.clientX - appui[0], e.clientY - appui[1]) >= 4) return;
+    const noeud = e.target.closest('.node');
+    if (noeud && noeud !== choisi) montrerChemin(noeud);
+    else if (choisi) effacerChemin();
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && choisi) effacerChemin(); });
+
   function highlightFams(famSet) {
+    if (choisi) return;
     if (!famSet || famSet.size === 0) {
       [...lines, ...halos, ...badges, ...nodes].forEach(el => {
         el.classList.remove('dimmed', 'active-line');
@@ -197,7 +292,7 @@ HOVER_SCRIPT = """
     n.addEventListener('mouseenter', () => {
       const fs = new Set((n.dataset.fams || '').split(',').filter(Boolean));
       highlightFams(fs);
-      n.classList.remove('dimmed');
+      if (!choisi) n.classList.remove('dimmed');
     });
     n.addEventListener('mouseleave', () => highlightFams(null));
   });
@@ -244,6 +339,7 @@ def build_page(
   <button id="precedent" type="button" title="Résultat précédent (Maj + Entrée)" aria-label="Résultat précédent" disabled>‹</button>
   <button id="suivant" type="button" title="Résultat suivant (Entrée)" aria-label="Résultat suivant" disabled>›</button>
   <span id="compteur" aria-live="polite"></span>
+  <span id="chemin" aria-live="polite"></span>
   <button id="moins" type="button" title="Zoom arrière" aria-label="Zoom arrière">−</button>
   <button id="plus" type="button" title="Zoom avant" aria-label="Zoom avant">+</button>
   <button id="ajuster" type="button">Ajuster</button>

@@ -70,13 +70,14 @@ const dessin = (async () => {
       t.textContent = `Gén. ${g > 0 ? '+' : ''}${g}`;
     }
     // Famille par famille : le contour clair détache les liens qui se croisent
-    const traces = {};
+    const traces = {}, troncons = [];
     for (const lien of plan.edges) {
       const infos = donnees.liens[lien.id];
       for (const s of lien.sections || []) {
         const points = [s.startPoint, ...(s.bendPoints || []), s.endPoint];
         const d = 'M' + points.map(p => `${gauche + p.x} ${haut + p.y}`).join('L');
         (traces[infos.famille + infos.couleur] ??= { ...infos, d: '' }).d += d;
+        troncons.push({ ...infos, d });
       }
     }
     const zone = document.getElementById('liens');
@@ -84,6 +85,9 @@ const dessin = (async () => {
       const commun = { d: t.d, fill: 'none', 'stroke-linejoin': 'round', 'data-fam': t.famille };
       creer('path', { ...commun, class: 'rel-halo', stroke: '#f8fafc', 'stroke-width': 4.4 }, zone);
       creer('path', { ...commun, class: 'rel-line', stroke: t.couleur, 'stroke-width': 1.35 }, zone);
+    }
+    for (const t of troncons) {
+      creer('path', { class: 'trace', d: t.d, 'data-fam': t.famille, 'data-pids': t.membre }, zone);
     }
     svg.dataset.largeur = plan.width + gauche + 20;
     svg.dataset.hauteur = plan.height + 2 * haut;
@@ -250,7 +254,7 @@ def person_svg(pid: str, x: float, size: tuple, ind: dict, dist: int, is_cut: bo
     fill = DIST_COLORS.get(dist, "#ffffff")
     border = SEX_COLORS.get(ind.get("SEX"), "#94a3b8")
     out = [
-        f'<g class="node" data-nom="{escape(ind["name"])}" data-fams="{escape(",".join(fams))}"'
+        f'<g class="node" data-pid="{escape(pid)}" data-nom="{escape(ind["name"])}" data-fams="{escape(",".join(fams))}"'
         f'{" data-racine" if dist == 0 else ""} style="cursor:pointer">'
         f'<rect x="{x - w / 2:.1f}" y="0" width="{w:.1f}" height="{h:.1f}" rx="6" fill="{fill}" '
         f'stroke="{border}" stroke-width="1.6"/>'
@@ -264,6 +268,11 @@ def person_svg(pid: str, x: float, size: tuple, ind: dict, dist: int, is_cut: bo
             f'font-weight="{weight}" fill="{color}" font-family="system-ui, sans-serif">{escape(txt)}</text>'
         )
     return "".join(out) + "</g>"
+
+
+def trace_svg(fid: str, pids: list, d: str) -> str:
+    """Tronçon entre une union et les membres pids, visible seulement sur un plus court chemin."""
+    return f'<path class="trace" data-fam="{escape(fid)}" data-pids="{escape(",".join(pids))}" d="{d}"/>'
 
 
 def badge_svg(fid: str, x: float, y: float, width: float, text: str) -> str:
@@ -344,10 +353,10 @@ def build_graph(
         })
         return pid
 
-    def link(source, target, fid, color):
+    def link(source, target, fid, color, member):
         eid = f"lien{len(edges)}"
         edges.append({"id": eid, "sources": [source], "targets": [target]})
-        links[eid] = {"famille": fid, "couleur": color}
+        links[eid] = {"famille": fid, "couleur": color, "membre": member}
 
     top_ports = {}
 
@@ -388,6 +397,9 @@ def build_graph(
                     f'<path class="rel-line" data-fam="{fid_attr}" d="M{xa - left[u]:.1f} {sizes[a][1]:.1f}V{line_y:.1f}'
                     f'H{xb - left[u]:.1f}V{sizes[b][1]:.1f}" fill="none" stroke="#dc2626" stroke-width="1.4"/>'
                 )
+                for p, xp in plan["legs"].items():
+                    d = f"M{xp - left[u]:.1f} {sizes[p][1]:.1f}V{line_y:.1f}H{x:.1f}"
+                    shapes[u].append(trace_svg(fid, [p], d))
                 shapes[u].append(badge_svg(fid, x, y, plan["badge_w"], plan["badge_txt"]))
                 start = y + BADGE_H
             else:
@@ -397,6 +409,7 @@ def build_graph(
                     f'<path class="rel-line" data-fam="{fid_attr}" d="M{x:.1f} {start:.1f}V{h:.1f}" fill="none" '
                     f'stroke="{colors[fid]}" stroke-width="1.35"/>'
                 )
+                shapes[u].append(trace_svg(fid, kids, f"M{x:.1f} {start:.1f}V{h:.1f}"))
             source = port(nodes[u], x, h, "SOUTH") if kids else None
             for p in fam["parents"]:
                 if p not in parents:  # conjoint d'une génération plus ancienne
@@ -407,9 +420,10 @@ def build_graph(
                         f'<path class="rel-line" data-fam="{fid_attr}" d="M{px:.1f} {sizes[p][1]:.1f}V{bottom:.1f}" '
                         f'fill="none" stroke="#dc2626" stroke-width="1.4"/>'
                     )
-                    link(port(nodes[v], px, bottom, "SOUTH"), top_port(parents[0]), fid, "#dc2626")
+                    shapes[v].append(trace_svg(fid, [p], f"M{px:.1f} {sizes[p][1]:.1f}V{bottom:.1f}"))
+                    link(port(nodes[v], px, bottom, "SOUTH"), top_port(parents[0]), fid, "#dc2626", p)
         for c in kids:
-            link(source, top_port(c), fid, colors[fid])
+            link(source, top_port(c), fid, colors[fid], c)
 
     drawn = []
     for u, unit in enumerate(units):
@@ -435,7 +449,8 @@ def render_page(
     info = (
         f"<strong>{escape(name)}</strong> — {kind} | Dist. max : {max_dist} | Individus : {len(distances)} | "
         "Bordure bleue : homme, rose : femme | … : famille non affichée | "
-        "<em>Survolez une fiche ou une union pour isoler ses liens</em>"
+        "<em>Survolez une fiche ou une union pour isoler ses liens, "
+        "cliquez sur une fiche pour voir son plus court chemin</em>"
     )
     # « < » est codé pour qu'aucun texte du GEDCOM ne puisse fermer la balise
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
