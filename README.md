@@ -18,11 +18,12 @@ python graphe_relations_elk.py --fichier arbre.ged.exemple --personne I1
 
 Ce lancement remplace les dessins du même nom déjà présents dans `sorties/`.
 
-## Les quatre scripts
+## Les cinq scripts
 
 | Script | Ce qu'il dessine | Fichiers créés dans `sorties/` |
 |---|---|---|
 | `arbre_genealogique.py` | arbre des descendants, des ascendants ou des deux | `arbre_horizontal.html`, `arbre_vertical.html` |
+| `arbre_circulaire.py` | arbre des ascendants, en demi-cercle et en cercle | `arbre_eventail.html`, `arbre_sunburst.html` |
 | `graphe_relations_graphviz.py` | graphe de la parenté, dessiné par Graphviz | `arbre_relations.dot`, `.svg`, `.pdf` et `arbre_relations_graphviz.html` |
 | `graphe_relations_html.py` | graphe de la parenté par génération, sans Graphviz | `arbre_relations_generations.html` |
 | `graphe_relations_elk.py` | graphe de la parenté, disposé par ELK dans le navigateur | `arbre_relations_elk.html` |
@@ -42,6 +43,7 @@ Les choix peuvent aussi être donnés directement :
 
 ```
 python arbre_genealogique.py --personne "Jean Dupont" --deux --distance 3
+python arbre_circulaire.py --personne "Jean Dupont" --distance 4
 python graphe_relations_graphviz.py --personne I12 --relation ascendante --fratrie oui --distance 4
 python graphe_relations_html.py --personne I12 --distance 3
 python graphe_relations_elk.py --personne I12 --relation deux --fratrie oui --distance 3
@@ -56,13 +58,19 @@ python graphe_relations_elk.py --personne I12 --relation deux --fratrie oui --di
 | `--distance` | étendue du dessin (par défaut : 3) |
 | `--help` | liste complète des options |
 
-`--distance` compte des **générations** dans `arbre_genealogique.py` (`toutes` est accepté) et des **liens** dans les graphes : un parent, un enfant, un conjoint, un frère ou une sœur est à 1 lien ; un oncle à 2 ; un cousin germain à 3.
+`--distance` compte des **générations** dans `arbre_genealogique.py` et `arbre_circulaire.py` (`toutes` est accepté) et des **liens** dans les graphes : un parent, un enfant, un conjoint, un frère ou une sœur est à 1 lien ; un oncle à 2 ; un cousin germain à 3.
 
 ### `arbre_genealogique.py`
 
 `--descendants`, `--ascendants` ou `--deux`. Avec `--deux`, les ascendants sont au-dessus de la personne (à gauche dans la version verticale) et les descendants au-dessous (à droite). Quand un seul parent d'une personne est dans le fichier, un « ? » tient la place de l'autre chez les ascendants.
 
 Chez les descendants, le conjoint est sous la personne dans la version horizontale et à sa droite dans la version verticale. Si elle a eu plusieurs unions, les conjoints sont côte à côte (l'un sous l'autre dans la version verticale), numérotés `1&`, `2&`…, chacun relié à ses propres enfants. Un « ? » remplace un conjoint inconnu.
+
+### `arbre_circulaire.py`
+
+La personne de départ est au centre et chaque anneau est une génération d'ancêtres, le père à gauche et la mère à droite. L'éventail occupe un demi-cercle, le sunburst un cercle complet qui commence en bas. La date d'union des parents est écrite dans la bande blanche entre leur enfant et eux ; la bande est vide si la date est inconnue. Chaque branche de grand-parent a sa teinte.
+
+Dans une génération, toutes les places sont égales, et celles des ancêtres absents restent vides. Tous les textes y ont la même orientation et la même taille ; dans les générations serrées, chaque personne est écrite sur une ou deux lignes. Les places doublent à chaque génération : le dessin est limité à 10 générations, même avec `toutes`. L'original des dates républicaines n'est pas affiché, seulement la date convertie.
 
 ### `graphe_relations_graphviz.py`
 
@@ -97,7 +105,7 @@ Les pages HTML permettent de zoomer, de se déplacer, de rechercher une personne
 
 **Implexes :** dans les graphes, une pastille « ×2 », « ×3 »… indique le nombre de lignées par lesquelles la personne de départ descend d'un ancêtre. Un contour orange épais entoure ceux où ces lignées se rejoignent, par exemple les grands-parents communs de deux cousins mariés ; leurs propres ancêtres n'ont que la pastille. Seuls les ancêtres affichés sont pris en compte : augmentez `--distance` pour voir les implexes plus lointains. Cliquer sur un ancêtre à pastille montre toutes les lignées qui y mènent, même de longueurs différentes : une couleur par lignée, en vert pour les parties communes, avec le nombre de générations de chacune dans la barre. Au-delà de six lignées, tout est en vert. Avec Graphviz, la pastille est remplacée par une ligne « ×2 » et le contour par un cadre orange à l'intérieur de la fiche, visibles aussi dans le PDF.
 
-Dans les arbres ascendants, où un tel ancêtre est répété une fois par lignée, « ×2 » est écrit sous son nom à chaque fois. Un cadre entoure ceux où des lignées se rejoignent ; les répétitions d'un même couple ont la même couleur (six couleurs, réutilisées au-delà).
+Dans les arbres ascendants (éventail et sunburst compris), où un tel ancêtre est répété une fois par lignée, « ×2 » est écrit sous son nom à chaque fois. Un cadre entoure ceux où des lignées se rejoignent ; les répétitions d'un même couple ont la même couleur (six couleurs, réutilisées au-delà).
 
 **Plus court chemin :** dans les trois graphes, cliquer sur une fiche (sans pastille d'implexe) met en vert le plus court chemin entre elle et la personne de départ, ou tous les chemins s'il y en a plusieurs de même longueur. Le nombre de liens s'affiche dans la barre. Seules les personnes affichées sont prises en compte. Pour l'effacer : Échap, un clic dans le vide ou un second clic sur la fiche.
 

@@ -13,6 +13,7 @@ Scripts Python qui dessinent des arbres et des graphes de parenté à partir d'u
 - `page_html.py` : page HTML autonome autour d'un SVG (`build_page`), avec zoom, recherche, impression et survol.
 - `implexes.py` : pastille, contour, attributs et résumé des implexes, communs aux trois graphes ; le calcul est `find_implexes` dans `gedcom.py`. Les arbres ont le leur, `mark_implexes`.
 - `arbre_genealogique.py` : arbres horizontal et vertical, calculés sans Graphviz.
+- `arbre_circulaire.py` : éventail et sunburst des ascendants, à partir des cases d'`arbre_genealogique.py`. Dans une génération, toutes les places sont égales, même celles des ancêtres absents, avec une seule taille, orientation et présentation de texte.
 - `graphe_relations_graphviz.py` : DOT, puis SVG, PDF et page web par Graphviz.
 - `graphe_relations_html.py` : graphe par génération, calculé sans Graphviz.
 - `graphe_relations_elk.py` : Python prépare les cases (un couple = une case) et leur ordre ; elkjs calcule les positions dans la page. `greedySwitch` doit rester à `OFF`, sinon ELK change l'ordre des fratries.

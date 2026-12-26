@@ -56,10 +56,13 @@ SCRIPT = """
     y = -HAUT / z;
     appliquer();
   }
-  // Rectangle d'un élément dans le repère de l'arbre, transformations comprises
+  // Rectangle d'un élément dans le repère de l'arbre, rotations comprises
   function rectangle(el) {
     const b = el.getBBox(), m = svg.getScreenCTM().inverse().multiply(el.getScreenCTM());
-    return { x: m.a * b.x + m.e, y: m.d * b.y + m.f, width: m.a * b.width, height: m.d * b.height };
+    const coins = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]];
+    const xs = coins.map(([u, v]) => m.a * u + m.c * v + m.e), ys = coins.map(([u, v]) => m.b * u + m.d * v + m.f);
+    const gauche = Math.min(...xs), haut = Math.min(...ys);
+    return { x: gauche, y: haut, width: Math.max(...xs) - gauche, height: Math.max(...ys) - haut };
   }
   function centrer(noeud) {
     const b = rectangle(noeud);
