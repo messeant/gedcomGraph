@@ -229,8 +229,10 @@ def draw_texts(node: dict, x: float, first_y: float, line_h: float, font_size: f
 
 
 def tree_page(
-    up: dict | None, down: dict | None, kind: str, shapes: list, width: float, height: float, implexes: tuple = (0, 0)
+    up: dict | None, down: dict | None, kind: str, shapes: list, width: float, height: float, implexes: tuple = (0, 0),
+    **extras: str,
 ) -> str:
+    """Page d'un arbre ; extras : extra_style et extra_script de build_page."""
     def count(node):
         return len(node["people"]) + sum(count(k) for k in node["children"]) if node else 0
 
@@ -248,7 +250,7 @@ def tree_page(
             f"{repeated} ancêtres répétés (×2, ×3… : nombre de lignées), dont {framed} où des lignées se rejoignent "
             "(cadre, de même couleur pour un même couple)" if repeated else "aucun affiché"
         )
-    return build_page(f"{title} {kind} — {name}", "".join(shapes), width, height, info)
+    return build_page(f"{title} {kind} — {name}", "".join(shapes), width, height, info, **extras)
 
 
 # ---------------------------------------------------------------------------

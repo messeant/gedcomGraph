@@ -26,6 +26,83 @@ BORDER = "#94a3b8"
 EMPTY_FILL, EMPTY_BORDER = "#f8fafc", "#cbd5e1"  # places des ancêtres absents
 NO_PARENTS_COLOR = "#1d4ed8"  # nom d'un ancêtre sans parents connus, comme dans les autres arbres
 
+# Descendance au clic. Chaque case .case[data-place] porte sa place : le rang (0 père, 1 mère) de chaque parent depuis
+# la personne de départ, qui a la place vide. Les descendants d'une case sont donc les débuts de sa place, et la bande
+# .union[data-place] a la place de l'enfant. Un ancêtre répété a plusieurs cases de même data-pid : une par lignée.
+LINEAGE_STYLE = """
+  .case[data-pid] { cursor: pointer; }
+  .case, .union { transition: opacity 0.15s ease; }
+  .estompe { opacity: 0.25; }
+  .lignee { fill: none; stroke-width: 3.5; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+            pointer-events: none; }
+  #chemin { font-weight: 600; color: #15803d; }
+"""
+LINEAGE_SCRIPT = """
+(() => {
+  const arbre = document.getElementById('arbre');
+  const texte = document.getElementById('chemin');
+  const cases = Array.from(arbre.querySelectorAll('.case'));
+  const unions = Array.from(arbre.querySelectorAll('.union'));
+  // Comme dans les graphes : une couleur par lignée, vert pour les parties communes ou s'il y a trop de lignées
+  const COMMUN = '#16a34a', COULEURS = ['#2563eb', '#c026d3', '#a16207', '#0891b2', '#7c3aed', '#be123c'];
+  let choisi = null, contours = [];
+
+  function effacer() {
+    choisi = null;
+    texte.textContent = '';
+    contours.forEach(c => c.remove());
+    contours = [];
+    [...cases, ...unions].forEach(el => el.classList.remove('estompe'));
+  }
+
+  function montrer(clic) {
+    effacer();
+    if (!clic.dataset.place) return;  // la personne de départ n'a pas de descendance dans l'arbre
+    choisi = clic.dataset.pid;
+    const places = cases.filter(c => c.dataset.pid === choisi).map(c => c.dataset.place);
+    places.sort((a, b) => a.length - b.length);
+    const couleur = i => places.length > 1 && places.length <= COULEURS.length ? COULEURS[i] : COMMUN;
+    const surligner = (el, passe) => {
+      const lignees = places.flatMap((p, i) => passe(p) ? [i] : []);
+      el.classList.toggle('estompe', !lignees.length);
+      if (!lignees.length) return;
+      // Contour dessiné par-dessus l'arbre, pour ne pas être recouvert par les cases voisines
+      const contour = el.querySelector(':scope > path, :scope > circle').cloneNode();
+      contour.removeAttribute('stroke-width');
+      contour.setAttribute('class', 'lignee');
+      contour.setAttribute('stroke', lignees.length === 1 ? couleur(lignees[0]) : COMMUN);
+      contours.push(contour);
+    };
+    cases.forEach(c => surligner(c, p => p.startsWith(c.dataset.place)));
+    unions.forEach(u => surligner(u, p => p !== u.dataset.place && p.startsWith(u.dataset.place)));
+    // Les parties communes en dernier, pour que leur contour reste entier
+    contours.sort((a, b) => (a.getAttribute('stroke') === COMMUN) - (b.getAttribute('stroke') === COMMUN));
+    cases[0].parentNode.append(...contours);
+
+    const nom = clic.querySelector('.node').dataset.nom;
+    const generations = p => `${p.length} génération${p.length > 1 ? 's' : ''}`;
+    texte.textContent = `${nom} : ${places.length > 1 ? `${places.length} lignées` : generations(places[0])}`;
+    if (places.length > 1 && places.length <= COULEURS.length) places.forEach((p, i) => {
+      const legende = document.createElement('span');
+      legende.style.color = couleur(i);
+      legende.textContent = ` ● ${generations(p)}`;
+      texte.appendChild(legende);
+    });
+  }
+
+  // Un clic qui termine un déplacement de l'arbre ne compte pas
+  let appui = null;
+  arbre.addEventListener('pointerdown', e => { appui = [e.clientX, e.clientY]; });
+  arbre.addEventListener('click', e => {
+    if (appui && Math.hypot(e.clientX - appui[0], e.clientY - appui[1]) >= 4) return;
+    const clic = e.target.closest('.case[data-pid]');
+    if (clic && clic.dataset.pid !== choisi) montrer(clic);
+    else effacer();
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape') effacer(); });
+})();
+"""
+
 
 def without_republican(individuals: dict, families: dict) -> None:
     """Retire des dates l'original républicain entre parenthèses ; la date convertie reste."""
@@ -259,15 +336,17 @@ def render_circular(root: dict, opening: float, kind: str, implexes: tuple = (0,
             f'<textPath href="#union{labels}" startOffset="50%">{escape(label)}</textPath></text>'
         )
 
-    def draw(node, level, branch):
-        """branch : rangs du parent puis du grand-parent d'où part la branche, pour sa teinte."""
+    def draw(node, level, place):
+        """place : rang de chaque parent depuis la personne de départ ; les deux premiers donnent la teinte."""
         ring = rings[level]
         inner, outer = ring["inner"], ring["outer"]
         start, end = node["secteur"]
         middle = (start + end) / 2
         content = node_texts(node, ring["layout"], node is root)
+        pid_attr = f' data-pid="{escape(node["pid"])}"' if node["pid"] else ""  # absent d'une case « ? »
+        shapes.append(f'<g class="case" data-place="{"".join(map(str, place))}"{pid_attr}>')
         if level:
-            fill = PARENT_FILLS[branch[0] % 2] if level == 1 else BRANCH_FILLS[(2 * branch[0] + branch[1]) % 4]
+            fill = PARENT_FILLS[place[0] % 2] if level == 1 else BRANCH_FILLS[(2 * place[0] + place[1]) % 4]
             sector(inner, outer, start, end, fill)
             write(content, ring["scale"], ring["along_radius"], text_distance(node, ring), middle)
         elif half_disc:
@@ -282,6 +361,7 @@ def render_circular(root: dict, opening: float, kind: str, implexes: tuple = (0,
                 f'stroke-width="{line_width}"/>'
             )
             write(content, ring["scale"], False, 0, 0)
+        shapes.append("</g>")
 
         if not node["children"]:  # ancêtres absents : des cases vides, aussi larges que les autres
             for above in range(level + 1, len(rings)):
@@ -289,15 +369,20 @@ def render_circular(root: dict, opening: float, kind: str, implexes: tuple = (0,
                 sector(empty["inner"], empty["outer"], start, end, EMPTY_FILL, EMPTY_BORDER, 2 ** (above - level))
             return
         parents = rings[level + 1]
+        shapes.append(f'<g class="union" data-place="{"".join(map(str, place))}">')
         sector(parents["union"], parents["inner"], start, end, "#ffffff")
         if union_label(node):
             write_union(union_label(node), parents, middle)
+        shapes.append("</g>")
         for rank, k in enumerate(node["children"]):
-            draw(k, level + 1, (*branch, rank)[:2])
+            draw(k, level + 1, (*place, rank))
 
     draw(root, 0, ())
     shapes = [f'<g transform="scale({zoom:.4f})">', *shapes, "</g>"]
-    return tree_page(root, None, kind, shapes, width * zoom, height * zoom, implexes)
+    return tree_page(
+        root, None, kind, shapes, width * zoom, height * zoom, implexes,
+        extra_style=LINEAGE_STYLE, extra_script=LINEAGE_SCRIPT,
+    )
 
 
 if __name__ == "__main__":

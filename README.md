@@ -70,6 +70,8 @@ Chez les descendants, le conjoint est sous la personne dans la version horizonta
 
 La personne de départ est au centre et chaque anneau est une génération d'ancêtres, le père à gauche et la mère à droite. L'éventail occupe un demi-cercle, le sunburst un cercle complet qui commence en bas. La date d'union des parents est écrite dans la bande blanche entre leur enfant et eux ; la bande est vide si la date est inconnue. Chaque branche de grand-parent a sa teinte.
 
+Cliquer sur un ancêtre met en surbrillance sa descendance jusqu'à la personne de départ et estompe le reste. S'il est répété (« ×2 », « ×3 »…), toutes ses lignées sont montrées : une couleur par lignée, en vert pour les parties communes, avec le nombre de générations de chacune dans la barre ; au-delà de six lignées, tout est en vert. Pour l'effacer : Échap, un clic dans le vide ou un second clic sur l'ancêtre.
+
 Dans une génération, toutes les places sont égales, et celles des ancêtres absents restent vides. Tous les textes y ont la même orientation et la même taille ; dans les générations serrées, chaque personne est écrite sur une ou deux lignes. Les places doublent à chaque génération : le dessin est limité à 10 générations, même avec `toutes`. L'original des dates républicaines n'est pas affiché, seulement la date convertie.
 
 ### `graphe_relations_graphviz.py`
