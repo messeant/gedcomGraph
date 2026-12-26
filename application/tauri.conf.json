@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "gedcomGraph",
+  "version": "1.0.0",
+  "identifier": "fr.gedcomgraph.application",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      { "title": "gedcomGraph", "width": 1360, "height": 860, "minWidth": 900, "minHeight": 560 }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

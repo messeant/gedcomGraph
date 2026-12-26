@@ -1,0 +1,22 @@
+
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, sans-serif; }
+  #arbre { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; user-select: none; }
+  #arbre.glisse { cursor: grabbing; }
+  .bar { position: fixed; top: 8px; left: 8px; right: 8px; width: fit-content; z-index: 10; display: flex;
+         flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px; color: #0f172a;
+         background: rgba(255,255,255,0.96); border: 1px solid #cbd5e1; border-radius: 7px; }
+  .bar button, .bar input { font: inherit; padding: 3px 8px; border: 1px solid #94a3b8; border-radius: 5px;
+                            background: #fff; color: inherit; }
+  .bar button { cursor: pointer; }
+  .bar button:hover { background: #e2e8f0; }
+  .bar button:disabled { opacity: 0.4; cursor: default; background: #fff; }
+  .bar input { width: 170px; }
+  #compteur { min-width: 70px; color: #475569; }
+  .trouve { fill: none; stroke: #f59e0b; stroke-width: 2; pointer-events: none; }
+  .trouve.courant { stroke: #dc2626; stroke-width: 4; }
+  @page { size: landscape; margin: 8mm; }
+  @media print {
+    .bar, .trouve { display: none; }
+    #arbre { position: fixed; inset: 0; width: 100%; height: 100%; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }

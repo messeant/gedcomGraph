@@ -1,0 +1,7 @@
+
+  .case[data-pid] { cursor: pointer; }
+  .case, .union { transition: opacity 0.15s ease; }
+  .estompe { opacity: 0.25; }
+  .lignee { fill: none; stroke-width: 3.5; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+            pointer-events: none; }
+  #chemin { font-weight: 600; color: #15803d; }

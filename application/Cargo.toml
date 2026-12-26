@@ -1,0 +1,95 @@
+[package]
+name = "gedcomgraph"
+version = "1.0.0"
+description = "Arbres généalogiques et graphes de parenté à partir d'un fichier GEDCOM"
+edition = "2021"
+default-run = "gedcomgraph-app"
+
+[lib]
+name = "gedcomgraph"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gedcomgraph-app"
+path = "src/main.rs"
+required-features = ["fenetre"]
+
+[features]
+default = ["fenetre"]
+# La fenêtre Tauri. Sans elle (--no-default-features), les calculs se compilent et se testent bien plus vite.
+fenetre = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-dialog"]
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
+
+[dependencies]
+tauri = { version = "2", features = ["custom-protocol"], optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+unicode-normalization = "0.1"
+indexmap = "2"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+svg2pdf = { version = "0.13", default-features = false, features = ["text"] }
+pdf-writer = "0.12"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+# Sans optimisation, sauf pour les bibliothèques qui ralentiraient les tests et la conversion en PDF
+[profile.dev.package."*"]
+opt-level = 0
+debug = false
+
+[profile.dev.package.regex-automata]
+opt-level = 2
+debug = false
+
+[profile.dev.package.aho-corasick]
+opt-level = 2
+debug = false
+
+[profile.dev.package.memchr]
+opt-level = 2
+debug = false
+
+[profile.dev.package.usvg]
+opt-level = 2
+debug = false
+
+[profile.dev.package.svg2pdf]
+opt-level = 2
+debug = false
+
+[profile.dev.package.roxmltree]
+opt-level = 2
+debug = false
+
+[profile.dev.package.rustybuzz]
+opt-level = 2
+debug = false
+
+[profile.dev.package.ttf-parser]
+opt-level = 2
+debug = false
+
+[profile.dev.package.fontdb]
+opt-level = 2
+debug = false
+
+[profile.dev.package.subsetter]
+opt-level = 2
+debug = false
+
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+debug = false
+
+[profile.dev.package.tiny-skia-path]
+opt-level = 2
+debug = false
+
+[profile.release]
+strip = true

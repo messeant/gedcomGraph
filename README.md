@@ -1,8 +1,44 @@
 # gedcomGraph
 
-Scripts Python qui dessinent des arbres généalogiques et des graphes de parenté à partir d'un fichier GEDCOM (`.ged`).
+Arbres généalogiques et graphes de parenté dessinés à partir d'un fichier GEDCOM (`.ged`), avec une application Windows ou des scripts Python.
 
-## Installation
+## L'application
+
+`application/` contient une application Windows, écrite en Rust avec [Tauri](https://tauri.app), qui reprend les sept dessins des scripts dans une seule fenêtre. Elle fonctionne sans Python, sans Graphviz et sans Internet ; elle utilise WebView2, déjà présent dans Windows 10 et 11.
+
+1. Ouvrez un fichier GEDCOM, puis choisissez la personne de départ par son nom ou son identifiant.
+2. Choisissez le dessin et ses options : il est recalculé à chaque changement. Les options sont celles des scripts, décrites plus bas. Le petit bouton en haut à droite du panneau le réduit pour laisser plus de place au dessin, puis le rouvre.
+3. Exportez en PDF ou en page web ; le graphe Graphviz s'exporte aussi en SVG et en DOT.
+
+### Export en PDF
+
+Le PDF est vectoriel : il reste net à toutes les tailles.
+
+- **Mosaïque à assembler** : le dessin entier est découpé en pages A4 ou A3 à coller. On règle l'échelle ou le nombre de pages de large, la marge et le recouvrement. Chaque page porte son repère (1A, 1B, 2A… : ligne puis colonne) et des traits de coupe ; la première montre le plan d'assemblage. Les pages vides ne sont pas imprimées. Le dessin part du coin en haut à gauche, ou peut être centré en largeur et en hauteur dans l'ensemble des pages.
+- **Livret par branches**, pour les quatre arbres : chaque page montre quelques générations, et « suite page N » indique où la branche continue. Ces renvois sont cliquables. Un ancêtre répété n'a qu'une page de suite. Si le texte devait faire moins de 6 points, la page prend moins de générations.
+- **Une seule page** : tout le dessin, en A4, en A3 ou à sa taille réelle.
+
+La fenêtre d'export annonce le nombre de pages et la taille du plus petit texte. Imprimez à 100 %, sans « ajuster à la page », pour que les pages de la mosaïque se raccordent.
+
+### Compiler l'application
+
+Il faut [Rust](https://rustup.rs) et les outils C++ de Microsoft (Visual Studio Build Tools) :
+
+```
+winget install Rustlang.Rustup
+winget install Microsoft.VisualStudio.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+Puis, dans `application/` :
+
+```
+cargo run
+cargo build --release
+```
+
+La première compilation est longue. Le programme final est `application/target/release/gedcomgraph-app.exe` ; il peut être copié seul où vous voulez.
+
+## Installation des scripts
 
 - **Python 3.10 ou plus récent**, sans autre bibliothèque à installer.
 - **Graphviz**, seulement pour `graphe_relations_graphviz.py`. Le script utilise en priorité un dossier `Graphviz-*` placé dans le projet (il doit contenir `bin/dot.exe`), sinon le `dot` installé sur l'ordinateur.
@@ -111,9 +147,11 @@ Dans les arbres ascendants (éventail et sunburst compris), où un tel ancêtre 
 
 **Plus court chemin :** dans les trois graphes, cliquer sur une fiche (sans pastille d'implexe) met en vert le plus court chemin entre elle et la personne de départ, ou tous les chemins s'il y en a plusieurs de même longueur. Le nombre de liens s'affiche dans la barre. Seules les personnes affichées sont prises en compte. Pour l'effacer : Échap, un clic dans le vide ou un second clic sur la fiche.
 
-## Bibliothèque incluse
+## Bibliothèques incluses
 
 `elkjs/` contient [elkjs](https://github.com/kieler/elkjs) 0.12.2, sous licence EPL-2.0 (voir `elkjs/LICENSE.md`).
+
+`viz-js/` contient [viz-js](https://github.com/mdaines/viz-js) 3.32.0, le vrai Graphviz compilé en WebAssembly, utilisé par l'application (voir `viz-js/LICENSE.md`).
 
 ## Données personnelles
 

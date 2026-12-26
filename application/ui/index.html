@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>gedcomGraph</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside>
+  <section>
+    <h2>Fichier</h2>
+    <button id="ouvrir" type="button" class="principal">Ouvrir un fichier GEDCOM…</button>
+    <p id="fichier" class="note">Aucun fichier ouvert.</p>
+  </section>
+
+  <form id="reglages" hidden>
+    <section>
+      <label for="personne">Personne de départ</label>
+      <div class="recherche">
+        <input id="personne" type="text" autocomplete="off" spellcheck="false" placeholder="Nom ou identifiant"
+               role="combobox" aria-expanded="false" aria-controls="personnes">
+        <ul id="personnes" role="listbox" hidden></ul>
+      </div>
+      <p id="dates" class="note"></p>
+    </section>
+
+    <section>
+      <label for="genre">Dessin</label>
+      <select id="genre">
+        <optgroup label="Arbres">
+          <option value="horizontal">Arbre horizontal</option>
+          <option value="vertical">Arbre vertical</option>
+          <option value="eventail">Éventail des ascendants</option>
+          <option value="sunburst">Sunburst des ascendants</option>
+        </optgroup>
+        <optgroup label="Graphes de parenté">
+          <option value="graphviz">Graphe Graphviz</option>
+          <option value="generations">Graphe par génération</option>
+          <option value="elk">Graphe ELK</option>
+        </optgroup>
+      </select>
+    </section>
+
+    <section data-pour="horizontal vertical">
+      <label for="sens">Sens</label>
+      <select id="sens">
+        <option value="descendants">Descendants</option>
+        <option value="ascendants">Ascendants</option>
+        <option value="deux">Les deux</option>
+      </select>
+    </section>
+
+    <section data-pour="graphviz elk">
+      <label for="relation">Relations</label>
+      <select id="relation">
+        <option value="deux">Ascendants et descendants</option>
+        <option value="ascendante">Ascendants</option>
+        <option value="descendante">Descendants</option>
+      </select>
+      <label class="case"><input id="fratrie" type="checkbox" checked> Avec la fratrie (oncles, cousins, neveux…)</label>
+    </section>
+
+    <section>
+      <label for="distance" id="libelle-distance">Générations</label>
+      <div class="ligne">
+        <input id="distance" type="number" min="0" max="99" value="3">
+        <label class="case" data-pour="horizontal vertical eventail sunburst"><input id="toutes" type="checkbox"> Toutes</label>
+      </div>
+      <p class="note" data-pour="eventail sunburst">10 générations au plus.</p>
+      <p class="note" data-pour="graphviz generations elk">1 lien : parent, enfant, conjoint, frère ou sœur ; 2&nbsp;liens : oncle ; 3&nbsp;liens : cousin germain.</p>
+    </section>
+
+    <section data-pour="graphviz">
+      <label for="orientation-graphe">Sens des générations</label>
+      <select id="orientation-graphe">
+        <option value="">De haut en bas</option>
+        <option value="oui">De gauche à droite</option>
+      </select>
+    </section>
+  </form>
+
+  <section id="exports" hidden>
+    <h2>Exporter</h2>
+    <button id="export-pdf" type="button" class="principal">PDF…</button>
+    <div class="ligne">
+      <button id="export-html" type="button">Page web</button>
+      <button id="export-svg" type="button" data-pour="graphviz">SVG</button>
+      <button id="export-dot" type="button" data-pour="graphviz">DOT</button>
+    </div>
+  </section>
+  <p id="message" role="status"></p>
+</aside>
+
+<main>
+  <iframe id="dessin" title="Dessin" hidden></iframe>
+  <div id="accueil"><p>Ouvrez un fichier GEDCOM pour commencer.</p></div>
+  <div id="attente" hidden><p>Calcul en cours…</p><button id="arreter" type="button" hidden>Arrêter</button></div>
+</main>
+
+<dialog id="pdf">
+  <form method="dialog">
+    <h2>Exporter en PDF</h2>
+    <fieldset class="modes">
+      <label><input type="radio" name="mode" value="mosaique" checked><span><strong>Mosaïque à assembler</strong>Le dessin entier, découpé en pages à coller.</span></label>
+      <label><input type="radio" name="mode" value="livret"><span><strong>Livret par branches</strong>Un morceau d'arbre par page, avec des renvois.</span></label>
+      <label><input type="radio" name="mode" value="page"><span><strong>Une seule page</strong>Tout le dessin, réduit s'il le faut.</span></label>
+    </fieldset>
+    <p id="livret-impossible" class="note">Le livret n'existe que pour les arbres : un graphe de parenté ne se découpe pas en branches.</p>
+
+    <div class="corps">
+      <div class="champs">
+        <label>Papier
+          <select id="papier"><option value="a4">A4</option><option value="a3">A3</option><option value="" data-mode="page">Taille du dessin</option></select>
+        </label>
+        <label>Orientation
+          <select id="orientation"><option value="auto">Automatique</option><option value="portrait">Portrait</option><option value="paysage">Paysage</option></select>
+        </label>
+        <div data-mode="mosaique">
+          <label>Taille
+            <select id="taille"><option value="echelle">Échelle</option><option value="pages">Pages de large</option></select>
+          </label>
+          <label id="champ-echelle">Échelle (%) <input id="echelle" type="number" min="5" max="1000" value="100"></label>
+          <label id="champ-pages" hidden>Pages de large <input id="pages" type="number" min="1" max="50" value="2"></label>
+          <label>Marge (mm) <input id="marge" type="number" min="0" max="40" value="10"></label>
+          <label>Recouvrement (mm) <input id="recouvrement" type="number" min="0" max="40" value="10"></label>
+          <label class="case"><input id="reperes" type="checkbox" checked> Repères de coupe</label>
+          <label class="case"><input id="plan" type="checkbox" checked> Plan d'assemblage en première page</label>
+        </div>
+        <div data-mode="livret">
+          <label>Générations par page <input id="par-page" type="number" min="1" max="9" value="3"></label>
+        </div>
+        <label class="case" data-mode="mosaique page" id="champ-surbrillance"><input id="surbrillance" type="checkbox"> Garder le chemin mis en couleur</label>
+      </div>
+      <div class="apercu">
+        <div id="vignette" data-mode="mosaique"></div>
+        <p id="bilan" role="status"></p>
+      </div>
+    </div>
+    <menu>
+      <button type="submit" value="">Annuler</button>
+      <button id="lancer-pdf" type="button" class="principal">Exporter…</button>
+    </menu>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
