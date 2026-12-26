@@ -10,6 +10,8 @@ Arbres généalogiques et graphes de parenté dessinés à partir d'un fichier G
 2. Choisissez le dessin et ses options : il est recalculé à chaque changement. Les options sont celles des scripts, décrites plus bas. Le petit bouton en haut à droite du panneau le réduit pour laisser plus de place au dessin, puis le rouvre.
 3. Exportez en PDF ou en page web ; le graphe Graphviz s'exporte aussi en SVG et en DOT.
 
+Au lancement suivant, l'application rouvre le dernier fichier avec la même personne, le même dessin et les mêmes options, y compris celles de l'export en PDF. Ces réglages sont dans `gedcomgraph-reglages.json`, à côté du programme ; supprimez ce fichier pour repartir de zéro.
+
 ### Export en PDF
 
 Le PDF est vectoriel : il reste net à toutes les tailles.
@@ -155,4 +157,4 @@ Dans les arbres ascendants (éventail et sunburst compris), où un tel ancêtre 
 
 ## Données personnelles
 
-Les fichiers `.ged` et le dossier `sorties/` contiennent des données familiales : ils sont exclus de Git par `.gitignore`.
+Les fichiers `.ged` et le dossier `sorties/` contiennent des données familiales : ils sont exclus de Git par `.gitignore`. `gedcomgraph-reglages.json`, exclu lui aussi, contient l'emplacement du dernier fichier ouvert et l'identifiant de la personne de départ : ne le joignez pas au programme si vous le partagez.

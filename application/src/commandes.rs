@@ -14,6 +14,7 @@ use tauri_plugin_dialog::DialogExt;
 
 const VIZ_JS: &str = include_str!("../../viz-js/viz-global.js");
 const RESULTATS_MAX: usize = 60;
+const REGLAGES: &str = "gedcomgraph-reglages.json";
 
 #[derive(Default)]
 pub struct Etat(Mutex<Option<Arc<Donnees>>>);
@@ -57,7 +58,7 @@ pub struct Ouverture {
     nom: String,
     individus: usize,
     familles: usize,
-    premiere: Personne,
+    personne: Personne,
 }
 
 #[derive(Serialize)]
@@ -96,8 +97,11 @@ pub async fn choisir_fichier(app: AppHandle) -> Option<String> {
     fichier.into_path().ok().map(|p| p.to_string_lossy().into_owned())
 }
 
+/// Lit un fichier et retourne la personne demandée, ou la première si elle n'est pas dans le fichier.
 #[tauri::command]
-pub async fn ouvrir(chemin: String, etat: State<'_, Etat>) -> Result<Ouverture, String> {
+pub async fn ouvrir(
+    chemin: String, personne: Option<String>, etat: State<'_, Etat>,
+) -> Result<Ouverture, String> {
     let nom = Path::new(&chemin).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let message = format!("Aucun individu trouvé dans {nom} : est-ce bien un fichier GEDCOM ?");
     let donnees = calculer(move || {
@@ -106,9 +110,10 @@ pub async fn ouvrir(chemin: String, etat: State<'_, Etat>) -> Result<Ouverture, 
     })
     .await?;
     let premiere = donnees.individus.keys().next().ok_or(message)?;
+    let depart = personne.as_ref().filter(|p| donnees.individus.contains_key(*p)).unwrap_or(premiere);
     let ouverture = Ouverture {
         nom, individus: donnees.individus.len(), familles: donnees.familles.len(),
-        premiere: personne(&donnees, premiere),
+        personne: self::personne(&donnees, depart),
     };
     *etat.0.lock().unwrap() = Some(Arc::new(donnees));
     Ok(ouverture)
@@ -200,6 +205,24 @@ fn ecrire(chemin: &str, contenu: &[u8]) -> Result<(), String> {
             format!("Le fichier n'a pas pu être écrit : {e}")
         }
     })
+}
+
+/// Fichier des derniers réglages, à côté de l'exécutable.
+fn fichier_reglages() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(exe.with_file_name(REGLAGES))
+}
+
+/// Derniers réglages, en JSON ; None au premier lancement.
+#[tauri::command]
+pub fn lire_reglages() -> Option<String> {
+    std::fs::read_to_string(fichier_reglages().ok()?).ok()
+}
+
+/// Commande synchrone : les écritures se font dans l'ordre des changements.
+#[tauri::command]
+pub fn enregistrer_reglages(texte: String) -> Result<(), String> {
+    ecrire(&fichier_reglages()?.to_string_lossy(), texte.as_bytes())
 }
 
 #[tauri::command]

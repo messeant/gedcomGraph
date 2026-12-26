@@ -8,6 +8,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(commandes::Etat::default())
         .invoke_handler(tauri::generate_handler![
+            commandes::lire_reglages,
+            commandes::enregistrer_reglages,
             commandes::choisir_fichier,
             commandes::ouvrir,
             commandes::rechercher,

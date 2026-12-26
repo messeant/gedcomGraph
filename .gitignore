@@ -1,6 +1,7 @@
 *.ged
 __pycache__/
 sorties/
+gedcomgraph-reglages.json
 archives/
 Graphviz-*/
 application/target/

@@ -12,10 +12,50 @@ let affiche = null;  // dernier dessin : { choix, titre, page, dot, svgGraphviz 
 let demande = 0;  // numéro du dernier calcul lancé ; les résultats plus anciens sont ignorés
 let graphviz = null;  // calcul de Graphviz en cours
 
-function message(texte = '', erreur = false) {
+let alerteReglages = '';  // affichée à la place d'un message vide si les réglages ne peuvent pas être enregistrés
+
+function message(texte = alerteReglages, erreur = false) {
   $('message').textContent = texte;
   $('message').classList.toggle('erreur', erreur);
   if (erreur) reduirePanneau(false);  // le message s'affiche dans le panneau
+}
+
+// ---------------------------------------------------------------- réglages gardés d'un lancement à l'autre
+
+let memoire = {};  // { fichier, personne, dessin, pdf, mode }, enregistré à côté de l'exécutable
+const CHAMPS_DESSIN = ['genre', 'sens', 'toutes', 'distance', 'relation', 'fratrie', 'orientation-graphe'];
+const CHAMPS_PDF = [
+  'papier', 'orientation', 'taille', 'echelle', 'pages', 'marge', 'recouvrement', 'reperes', 'plan',
+  'centrer-largeur', 'centrer-hauteur', 'par-page',
+];
+
+async function lireMemoire() {
+  try {
+    return JSON.parse(await invoke('lire_reglages')) ?? {};
+  } catch {
+    return {};  // fichier illisible : valeurs par défaut
+  }
+}
+
+async function memoriser(partie) {
+  memoire = { ...memoire, ...partie };
+  try {
+    await invoke('enregistrer_reglages', { texte: JSON.stringify(memoire, null, 2) });
+    alerteReglages = '';
+  } catch (e) {
+    alerteReglages = `Les réglages n'ont pas pu être enregistrés à côté de l'application. ${e}`;
+  }
+}
+
+const lireChamps = ids => Object.fromEntries(ids.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value]));
+
+function remettreChamps(ids, valeurs = {}) {
+  for (const id of ids) {
+    const champ = $(id), valeur = valeurs[id];
+    if (valeur === undefined) continue;
+    if (champ.type === 'checkbox') champ.checked = valeur;
+    else if (champ.tagName !== 'SELECT' || [...champ.options].some(o => o.value === valeur)) champ.value = valeur;
+  }
 }
 
 // ---------------------------------------------------------------- panneau des options
@@ -40,13 +80,14 @@ reduirePanneau(false);
 
 // ---------------------------------------------------------------- fichier et personne
 
-async function ouvrir(chemin) {
+async function ouvrir(chemin, depart = null) {
   try {
-    const f = await invoke('ouvrir', { chemin });
+    const f = await invoke('ouvrir', { chemin, personne: depart });
+    memoriser({ fichier: chemin });
     $('fichier').textContent = `${f.nom} : ${f.individus} personnes, ${f.familles} familles`;
     $('reglages').hidden = false;
     message();
-    choisirPersonne(f.premiere);
+    choisirPersonne(f.personne);
   } catch (e) {
     message(String(e), true);
   }
@@ -191,6 +232,7 @@ async function dessiner() {
   montrerOptions();
   const choix = lireChoix();
   if (!choix) return;
+  memoriser({ personne: personne.id, dessin: lireChamps(CHAMPS_DESSIN) });
   const numero = ++demande;
   graphviz?.arreter();
   $('accueil').hidden = true;
@@ -388,7 +430,11 @@ $('export-pdf').onclick = () => {
   boite.showModal();
   actualiserPdf();
 };
-boite.addEventListener('input', () => { clearTimeout(attenteApercu); attenteApercu = setTimeout(actualiserPdf, 250); });
+boite.addEventListener('input', () => {
+  memoriser({ pdf: lireChamps(CHAMPS_PDF), mode: mode() });
+  clearTimeout(attenteApercu);
+  attenteApercu = setTimeout(actualiserPdf, 250);
+});
 boite.querySelector('form').addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault();  // Entrée ne ferme pas la fenêtre
 });
@@ -413,4 +459,16 @@ $('lancer-pdf').onclick = async () => {
   }
 };
 
+// ---------------------------------------------------------------- démarrage
+
+async function demarrer() {
+  memoire = await lireMemoire();
+  remettreChamps(CHAMPS_DESSIN, memoire.dessin);
+  remettreChamps(CHAMPS_PDF, memoire.pdf);
+  for (const bouton of boite.querySelectorAll('[name="mode"]')) if (bouton.value === memoire.mode) bouton.checked = true;
+  montrerOptions();
+  if (memoire.fichier) ouvrir(memoire.fichier, memoire.personne);
+}
+
 montrerOptions();
+demarrer();
