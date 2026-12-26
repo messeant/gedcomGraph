@@ -19,51 +19,78 @@ def individual_lines(ind: dict, max_chars: int = 16, prefix: str = ""):
     return lines
 
 
+def descendant_box(lines: list, people: list, children: list, hidden: bool, max_chars: int) -> dict:
+    """Case de l'arbre des descendants."""
+    return {
+        "lines": lines, "people": people, "children": children, "hidden": hidden,
+        "w": max_chars * 6.5 + 10, "h": len(lines) * 13 + 6,
+    }
+
+
 def build_node(
-    pid: str, individuals: dict, families: dict, seen: set, max_chars: int = 16, max_dist: int | None = None
+    pid: str, individuals: dict, families: dict, seen: set, max_chars: int = 16, max_dist: int | None = None,
+    spouse_apart: bool = False,
 ):
-    """Construit l'arbre des descendants ; max_dist limite le nombre de générations (None : toutes)."""
+    """Construit l'arbre des descendants ; max_dist limite le nombre de générations (None : toutes).
+
+    Un conjoint unique est écrit dans la case de la personne, sauf avec spouse_apart. Avec spouse_apart, ou s'il y a
+    plusieurs unions, la case porte "unions" et ses "children" sont les cases des unions, dans l'ordre du fichier :
+    chacune a son conjoint et ses propres enfants.
+    """
     p = individuals.get(pid, {"name": pid, "fams": [], "BIRT": "", "DEAT": ""})
     # (texte, rôle: "prenoms" | "nom" | "dates" | "union" | "spouse_prenoms" | "spouse_nom")
     lines = individual_lines(p, max_chars)
     people = [(0, len(lines), p["name"])]  # (première ligne, fin, nom) de chaque individu de la case
 
+    unions = []  # (famille, conjoints), sans les familles vides ou absentes du fichier
+    for fid in p.get("fams", []) if pid not in seen else []:
+        fam = families.get(fid, {})
+        spouses = [s for s in fam.get("HUSB", []) + fam.get("WIFE", []) if s != pid]
+        if spouses or fam.get("MARR") or fam.get("CHIL"):
+            unions.append((fam, spouses))
+    multi = len(unions) > 1
+    # Une union unique sans conjoint ni date n'a rien à montrer : les enfants partent directement de la personne
+    apart = multi or (spouse_apart and any(spouses or fam.get("MARR") for fam, spouses in unions))
+
+    union_nodes = []
     children_nodes = []
     hidden = False  # vrai si des enfants existent au-delà de la distance demandée
-    if pid not in seen:
-        next_seen = seen | {pid}
-        multi = len(p.get("fams", [])) > 1
-        for idx, fid in enumerate(p.get("fams", []), start=1):
-            fam = families.get(fid, {})
-            spouses = [s for s in fam.get("HUSB", []) + fam.get("WIFE", []) if s != pid]
-            prefix = f"{idx}&" if multi else "&"
-            marr_date = fam.get("MARR", "")
-            marr_tag = f"{prefix}{marr_date}" if marr_date else prefix
+    for idx, (fam, spouses) in enumerate(unions, start=1):
+        if apart:
+            lines, people, children_nodes = [], [], []
+        prefix = f"{idx}&" if multi else "&"
+        marr_date = fam.get("MARR", "")
+        for sp_idx, sp_id in enumerate(spouses):
+            sp = individuals.get(sp_id, {"name": sp_id, "BIRT": "", "DEAT": ""})
+            lines.append((prefix + marr_date if sp_idx == 0 else prefix, "union"))
+            start = len(lines)
+            lines.extend(individual_lines(sp, max_chars, prefix="spouse_"))
+            people.append((start, len(lines), sp["name"]))
+        if not spouses and (apart or marr_date):
+            lines.append((prefix + marr_date, "union"))
+            if apart:
+                lines.append(("?", "dates"))
 
-            if spouses:
-                for sp_idx, sp_id in enumerate(spouses):
-                    sp = individuals.get(sp_id, {"name": sp_id, "BIRT": "", "DEAT": ""})
-                    tag = marr_tag if sp_idx == 0 else prefix
-                    lines.append((tag, "union"))
-                    start = len(lines)
-                    lines.extend(individual_lines(sp, max_chars, prefix="spouse_"))
-                    people.append((start, len(lines), sp["name"]))
-            elif marr_date:
-                lines.append((marr_tag, "union"))
-
-            if max_dist == 0:
-                hidden = hidden or bool(fam.get("CHIL"))
-                continue
+        hidden = max_dist == 0 and bool(fam.get("CHIL"))
+        if hidden:
+            lines.append(("…", "dates"))
+        elif max_dist != 0:
             next_dist = None if max_dist is None else max_dist - 1
             for cid in fam.get("CHIL", []):
-                children_nodes.append(build_node(cid, individuals, families, next_seen, max_chars, next_dist))
-    if hidden:
-        lines.append(("…", "dates"))
+                children_nodes.append(
+                    build_node(cid, individuals, families, seen | {pid}, max_chars, next_dist, spouse_apart)
+                )
+        if apart:
+            union_nodes.append(descendant_box(lines, people, children_nodes, hidden, max_chars))
 
-    node_w = max_chars * 6.5 + 10
-    line_h = 13
-    node_h = len(lines) * line_h + 6
-    return {"lines": lines, "people": people, "children": children_nodes, "hidden": hidden, "w": node_w, "h": node_h}
+    if apart:
+        own = individual_lines(p, max_chars)
+        hidden = any(u["hidden"] for u in union_nodes)
+        return {
+            **descendant_box(own, [(0, len(own), p["name"])], union_nodes, hidden, max_chars),
+            "unions": True, "childless": not any(u["children"] for u in union_nodes),
+        }
+    return descendant_box(lines, people, children_nodes, hidden, max_chars)
 
 
 def unknown_parent_node(max_chars: int = 16) -> dict:
@@ -163,6 +190,9 @@ PALETTE = {
     "spouse_nom": ("#1e3a8a", "700"),
     "implexe": ("#c2410c", "700"),
 }
+LINK_COLOR = {"horizontal": "#64748b", "vertical": "#94a3b8", "union": "#0f766e"}
+UNION_GAP = 18  # arbre horizontal : hauteur des traits entre une personne et ses conjoints
+UNION_GAP_V = 14  # arbre vertical : largeur de ces mêmes traits
 FRAME_COLORS = ["#ea580c", "#2563eb", "#c026d3", "#0891b2", "#7c3aed", "#65a30d"]  # un couple commun, une couleur
 
 
@@ -187,7 +217,7 @@ def draw_texts(node: dict, x: float, first_y: float, line_h: float, font_size: f
         color, weight = PALETTE.get(role, ("#374151", "400"))
         if role == "implexe":
             color = node.get("cadre", color)
-        if role in ("prenoms", "nom") and not node["children"] and not node["hidden"]:
+        if role in ("prenoms", "nom") and node.get("childless", not node["children"]) and not node["hidden"]:
             color = "#1d4ed8"
         out.append(
             f'<text x="{x}" y="{first_y + i * line_h}" text-anchor="{anchor}" font-size="{font_size}" '
@@ -245,14 +275,28 @@ def union_label(node: dict) -> str:
     return f"&{node['marriage']}" if node.get("marriage") else ""
 
 
-def align_generations(root: dict) -> None:
-    """Donne à chaque case "row_h", la hauteur de la plus haute case de sa génération, pour aligner les traits."""
+def align_generations(root: dict, size: str, total: str, union_gap: float) -> None:
+    """Donne à chaque case sous la clé total la taille (size : "h" ou "w") de sa génération, pour aligner les traits.
+
+    Une personne et les cases de ses unions occupent ensemble une seule génération.
+    """
     row = [root]
     while row:
-        row_h = max(node["h"] for node in row)
+        row_size = max(
+            node[size] + (union_gap + max(u[size] for u in node["children"]) if node.get("unions") else 0)
+            for node in row
+        )
+        next_row = []
         for node in row:
-            node["row_h"] = row_h
-        row = [k for node in row for k in node["children"]]
+            node[total] = row_size
+            boxes = [node]
+            if node.get("unions"):
+                boxes = node["children"]
+                node[total] = node[size]
+                for u in boxes:
+                    u[total] = row_size - node[size] - union_gap
+            next_row += [k for box in boxes for k in box["children"]]
+        row = next_row
 
 
 def layout_tree(node: dict, gap_x: int = 6, gap_y: int = 32):
@@ -268,6 +312,7 @@ def layout_tree(node: dict, gap_x: int = 6, gap_y: int = 32):
     if not kids:
         return zones
 
+    link_h = UNION_GAP if node.get("unions") else gap_y
     label = union_label(node)
     label_w = text_width(label, "union")
     placed, centers = [], []
@@ -290,10 +335,10 @@ def layout_tree(node: dict, gap_x: int = 6, gap_y: int = 32):
     mid = (centers[0] + centers[-1]) / 2
     for k, c in zip(kids, centers):
         k["dx"] = c - mid
-    zones.append((centers[0] - mid, centers[-1] - mid, h, h + gap_y))  # traits de liaison
+    zones.append((centers[0] - mid, centers[-1] - mid, h, h + link_h))  # traits de liaison
     if label and len(kids) == 1:
-        zones.append((0, label_w + 4, h, h + gap_y))  # date à droite du trait
-    top = h + gap_y
+        zones.append((0, label_w + 4, h, h + link_h))  # date à droite du trait
+    top = h + link_h
     zones.extend((x0 - mid, x1 - mid, y0 + top, y1 + top) for x0, x1, y0, y1 in placed)
     return zones
 
@@ -307,7 +352,7 @@ def render_svg(
     """
     for half in (up, down):
         if half:
-            align_generations(half)
+            align_generations(half, "h", "row_h", UNION_GAP)
     up_zones = layout_tree(up, gap_x, gap_y) if up else []
     down_zones = layout_tree(down, gap_x, gap_y) if down else []
     min_x = min(z[0] for z in up_zones + down_zones)
@@ -331,28 +376,30 @@ def render_svg(
             if not kids:
                 return
             bottom = y + node["h"]  # le trait part du texte, jusqu'au niveau commun à la génération
-            mid_y = y + node["row_h"] + gap_y / 2
-            shapes.append(f'<line x1="{cx}" y1="{flip(bottom)}" x2="{cx}" y2="{flip(mid_y)}" stroke="#64748b" stroke-width="1"/>')
+            link_h = UNION_GAP if node.get("unions") else gap_y
+            color = LINK_COLOR["union" if node.get("unions") else "horizontal"]
+            mid_y = y + node["row_h"] + link_h / 2
+            shapes.append(f'<line x1="{cx}" y1="{flip(bottom)}" x2="{cx}" y2="{flip(mid_y)}" stroke="{color}" stroke-width="1"/>')
 
             centers = []
             for k in kids:
                 k_cx = cx + k["dx"]
                 centers.append(k_cx)
                 shapes.append(
-                    f'<line x1="{k_cx}" y1="{flip(mid_y)}" x2="{k_cx}" y2="{flip(mid_y + gap_y/2)}" stroke="#64748b" stroke-width="1"/>'
+                    f'<line x1="{k_cx}" y1="{flip(mid_y)}" x2="{k_cx}" y2="{flip(mid_y + link_h / 2)}" stroke="{color}" stroke-width="1"/>'
                 )
-                draw(k, k_cx, mid_y + gap_y / 2)
+                draw(k, k_cx, mid_y + link_h / 2)
             if len(centers) > 1:
                 shapes.append(
-                    f'<line x1="{centers[0]}" y1="{flip(mid_y)}" x2="{centers[-1]}" y2="{flip(mid_y)}" stroke="#64748b" stroke-width="1"/>'
+                    f'<line x1="{centers[0]}" y1="{flip(mid_y)}" x2="{centers[-1]}" y2="{flip(mid_y)}" stroke="{color}" stroke-width="1"/>'
                 )
             label = union_label(node)
             if label:  # au milieu, juste au-dessus du trait horizontal ; à droite du trait s'il n'y a qu'un parent
-                color, weight = PALETTE["union"]
+                text_color, weight = PALETTE["union"]
                 x, anchor = (cx + 4, "start") if len(kids) == 1 else ((centers[0] + centers[-1]) / 2, "middle")
                 shapes.append(
                     f'<text x="{x}" y="{flip(mid_y) - 3}" text-anchor="{anchor}" font-size="9.5" '
-                    f'font-family="system-ui, sans-serif" fill="{color}" font-weight="{weight}">{escape(label)}</text>'
+                    f'font-family="system-ui, sans-serif" fill="{text_color}" font-weight="{weight}">{escape(label)}</text>'
                 )
 
         draw(root_node, 14 - min_x, 0)
@@ -378,6 +425,7 @@ def render_svg_vertical(
 ) -> str:
     """Arbre en hauteur très compact, de gauche à droite, chaque case centrée sur les suivantes.
 
+    L'arbre des descendants (down) est construit avec spouse_apart, pour écrire les conjoints à droite.
     Avec les deux sens, les ascendants (up, passé par without_person) sont en miroir, à gauche de la personne.
     """
     shapes = []
@@ -386,33 +434,47 @@ def render_svg_vertical(
         up = with_union_lines(up)
         main_root = down or up
 
+    def own_width(node):
+        return max((text_width(txt, role, font_size) for txt, role in node["lines"]), default=0)
+
     def widest(node):
-        own = max((text_width(txt, role, font_size) for txt, role in node["lines"]), default=0)
-        return max([own, *(widest(k) for k in node["children"])])
+        return max([own_width(node), *(widest(k) for k in node["children"])])
 
     # Colonnes élargies si une ligne (date républicaine, nom sans espace…) dépasse la largeur prévue
     column_w = max(widest(half) for half in (up, down) if half) + 4
+
+    def widen(node):
+        if node["w"]:  # 0 : racine des ascendants, écrite par l'autre moitié
+            node["w"] = max(node["w"], column_w)
+        for k in node["children"]:
+            widen(k)
+        if node.get("unions"):  # la personne et ses conjoints sont serrés : largeur de leur texte seulement
+            for box in (node, *node["children"]):
+                box["w"] = own_width(box) + 2
+
+    for half in (up, down):
+        if half:
+            widen(half)
+            align_generations(half, "w", "col_w", UNION_GAP_V)
 
     def layout_v(node):
         """Calcule les hauteurs ; retourne la largeur de la branche."""
         node["vh"] = len(node["lines"]) * line_h + 4
         node["sub_h"] = node["vh"]
-        if node["w"]:  # 0 : racine des ascendants, écrite par l'autre moitié
-            node["w"] = max(node["w"], column_w)
         kids = node["children"]
         if not kids:
             return node["w"]
         kids_w = max([layout_v(k) for k in kids])
         node["sub_h"] = max(node["vh"], sum(k["sub_h"] for k in kids) + gap_y * (len(kids) - 1))
-        return node["w"] + col_gap + kids_w
+        return node["col_w"] + (UNION_GAP_V if node.get("unions") else col_gap) + kids_w
 
     def draw_half(root_node, origin, y_start, mirror):
         """Dessine une branche à partir de l'abscisse origin, vers la droite, ou vers la gauche en miroir."""
         def px(x):
             return origin - x if mirror else origin + x
 
-        def line(x1, y1, x2, y2):
-            shapes.append(f'<line x1="{px(x1)}" y1="{y1}" x2="{px(x2)}" y2="{y2}" stroke="#94a3b8" stroke-width="1"/>')
+        def line(x1, y1, x2, y2, color):
+            shapes.append(f'<line x1="{px(x1)}" y1="{y1}" x2="{px(x2)}" y2="{y2}" stroke="{color}" stroke-width="1"/>')
 
         def draw_v(node, x, y_top):
             box_y = y_top + (node["sub_h"] - node["vh"]) / 2
@@ -426,9 +488,11 @@ def render_svg_vertical(
                 return anchor_y
 
             right_x = x + node["w"]
-            next_x = right_x + col_gap
-            mid_x = right_x + col_gap / 2
-            line(right_x + 2, anchor_y, mid_x, anchor_y)
+            link_w = UNION_GAP_V if node.get("unions") else col_gap
+            next_x = x + node["col_w"] + link_w
+            mid_x = next_x - link_w / 2
+            color = LINK_COLOR["union" if node.get("unions") else "vertical"]
+            line(right_x + 2, anchor_y, mid_x, anchor_y, color)
 
             total_kids_h = sum(k["sub_h"] for k in kids) + gap_y * (len(kids) - 1)
             cur_y = y_top + (node["sub_h"] - total_kids_h) / 2
@@ -436,10 +500,10 @@ def render_svg_vertical(
             for k in kids:
                 c_anchor_y = draw_v(k, next_x, cur_y)
                 child_anchors.append(c_anchor_y)
-                line(mid_x, c_anchor_y, next_x - 3, c_anchor_y)
+                line(mid_x, c_anchor_y, next_x - 3, c_anchor_y, color)
                 cur_y += k["sub_h"] + gap_y
             if len(child_anchors) > 1:
-                line(mid_x, child_anchors[0], mid_x, child_anchors[-1])
+                line(mid_x, child_anchors[0], mid_x, child_anchors[-1], color)
             return anchor_y
 
         draw_v(root_node, 0, y_start)
@@ -516,7 +580,10 @@ if __name__ == "__main__":
         distance = ask("Nombre de générations, ou « toutes »", str(MAX_DIST), generations_valides)
 
     options = {"max_chars": MAX_CHARS, "max_dist": None if distance == "toutes" else distance}
-    down = build_node(root_id, ind, fam, set(), **options) if sens != "ascendants" else None
+    down = down_vertical = None
+    if sens != "ascendants":
+        down = build_node(root_id, ind, fam, set(), **options)
+        down_vertical = build_node(root_id, ind, fam, set(), **options, spouse_apart=True)
     up = build_ancestor_node(root_id, ind, fam, set(), **options) if sens != "descendants" else None
     implexes = mark_implexes(up) if up else (0, 0)
     if up and down:
@@ -526,7 +593,7 @@ if __name__ == "__main__":
     out_wide.write_text(render_svg(up, down, gap_x=6, gap_y=32, implexes=implexes), encoding="utf-8")
     out_vertical = SORTIES / "arbre_vertical.html"
     out_vertical.write_text(
-        render_svg_vertical(up, down, col_gap=22, gap_y=6, line_h=10.5, font_size=8.5, implexes=implexes),
+        render_svg_vertical(up, down_vertical, col_gap=22, gap_y=6, line_h=10.5, font_size=8.5, implexes=implexes),
         encoding="utf-8",
     )
 

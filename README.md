@@ -62,6 +62,8 @@ python graphe_relations_elk.py --personne I12 --relation deux --fratrie oui --di
 
 `--descendants`, `--ascendants` ou `--deux`. Avec `--deux`, les ascendants sont au-dessus de la personne (à gauche dans la version verticale) et les descendants au-dessous (à droite). Quand un seul parent d'une personne est dans le fichier, un « ? » tient la place de l'autre chez les ascendants.
 
+Chez les descendants, le conjoint est sous la personne dans la version horizontale et à sa droite dans la version verticale. Si elle a eu plusieurs unions, les conjoints sont côte à côte (l'un sous l'autre dans la version verticale), numérotés `1&`, `2&`…, chacun relié à ses propres enfants. Un « ? » remplace un conjoint inconnu.
+
 ### `graphe_relations_graphviz.py`
 
 | Option | Valeurs |
